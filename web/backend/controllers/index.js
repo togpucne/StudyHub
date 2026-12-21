@@ -1,0 +1,9 @@
+export * as authController from './auth/index.controller.js';
+export * as courseController from './course/index.controller.js';
+export * as quizController from './quiz/index.controller.js';
+export * as questionBankController from './questionBank/index.controller.js';
+export * as flashcardController from './flashcard/index.controller.js';
+export * as aiController from './ai/index.controller.js';
+export * as googleDriveController from './googleDrive/index.controller.js';
+export * as userController from './user/index.controller.js';
+export * as notificationController from './notification/index.controller.js';

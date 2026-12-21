@@ -1,0 +1,334 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 0 0% 100%;          /* #FFFFFF — white, was cream 27 38% 94% */
+    --foreground: 224 71% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 224 71% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 224 71% 11%;
+    --primary: 217 91% 41%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 217 91% 97%;
+    --secondary-foreground: 217 91% 41%;
+    --muted: 220 14% 96%;             /* #F4F6F8 — light cool gray */
+    --muted-foreground: 220 9% 46%;
+    --accent: 220 14% 96%;            /* clean gray hover, was blue-tinted */
+    --accent-foreground: 220 13% 26%; /* #374151 gray-700 */
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --success: 142 76% 36%;
+    --success-foreground: 0 0% 100%;
+    --warning: 38 92% 50%;
+    --warning-foreground: 0 0% 100%;
+    --border: 220 13% 91%;            /* #E5E7EB gray-200 */
+    --input: 220 13% 91%;
+    --ring: 217 91% 41%;
+    --radius: 1rem;
+    --sidebar: 0 0% 100%;
+    --sidebar-foreground: 224 71% 11%;
+    --sidebar-border: 220 13% 91%;
+    --sidebar-accent: 220 14% 96%;
+    --sidebar-accent-foreground: 220 13% 26%;
+    --surface: 0 0% 100%;
+    --surface-elevated: 220 14% 98%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-background text-foreground font-sans antialiased selection:bg-blue-500/20 selection:text-blue-600;
+  }
+
+  html {
+    scroll-behavior: smooth;
+  }
+}
+
+@layer components {
+  .page-container {
+    @apply mx-auto w-full max-w-7xl;
+  }
+
+  .section-gap {
+    @apply space-y-6 sm:space-y-8;
+  }
+
+  .text-display {
+    @apply text-2xl sm:text-3xl font-bold tracking-tight text-slate-900;
+  }
+
+  .text-title {
+    @apply text-xl sm:text-2xl font-bold tracking-tight text-slate-900;
+  }
+
+  .text-body {
+    @apply text-sm sm:text-base text-slate-500 leading-relaxed;
+  }
+
+  .text-caption {
+    @apply text-xs text-slate-400;
+  }
+
+  .soft-card {
+    @apply bg-white border border-slate-100/90 shadow-[0_4px_20px_rgba(0,86,210,0.04)] rounded-2xl transition-all duration-300;
+  }
+
+  .soft-card-hover {
+    @apply hover:shadow-[0_8px_30px_rgba(0,86,210,0.08)] hover:-translate-y-0.5;
+  }
+
+  .lesson-prose {
+    @apply text-[15px] sm:text-base leading-[1.85] text-foreground/90;
+  }
+
+  .lesson-prose h1 {
+    @apply text-2xl sm:text-3xl font-bold tracking-tight mt-8 mb-4 text-foreground;
+  }
+
+  .lesson-prose h2 {
+    @apply text-xl sm:text-2xl font-bold tracking-tight mt-8 mb-3 pb-2 border-b border-border text-foreground;
+  }
+
+  .lesson-prose h3 {
+    @apply text-lg font-semibold mt-6 mb-3 text-foreground;
+  }
+
+  .lesson-prose p {
+    @apply mb-4 text-muted-foreground;
+  }
+
+  .lesson-prose ul,
+  .lesson-prose ol {
+    @apply mb-4 pl-6 space-y-1.5 text-muted-foreground;
+  }
+
+  .lesson-prose ul {
+    @apply list-disc;
+  }
+
+  .lesson-prose ol {
+    @apply list-decimal;
+  }
+
+  .lesson-prose li {
+    @apply leading-relaxed;
+  }
+
+  .lesson-prose a {
+    @apply text-brand underline underline-offset-2 hover:text-brand/80;
+  }
+
+  .lesson-prose blockquote {
+    @apply my-4 border-l-4 border-brand/40 bg-brand/5 rounded-r-xl px-4 py-3 text-muted-foreground italic;
+  }
+
+  .lesson-prose code:not(pre code) {
+    @apply rounded-md bg-muted px-1.5 py-0.5 text-sm font-mono text-brand;
+  }
+
+  .lesson-prose pre {
+    @apply my-4 rounded-xl bg-[#1e1e2e] text-[#cdd6f4] p-4 text-xs sm:text-sm overflow-x-auto font-mono leading-relaxed;
+  }
+
+  .lesson-prose table {
+    @apply my-4 w-full border-collapse text-sm;
+  }
+
+  .lesson-prose th,
+  .lesson-prose td {
+    @apply border border-border px-3 py-2 text-left;
+  }
+
+  .lesson-prose th {
+    @apply bg-muted/60 font-semibold text-foreground;
+  }
+
+  .lesson-prose img {
+    @apply my-4 rounded-xl max-w-full h-auto;
+  }
+
+  .lesson-prose strong {
+    @apply font-semibold text-foreground;
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+
+  /* ── Coursera-style Minimalist Tokens ── */
+  .coursera-blue {
+    color: #0056D2;
+  }
+
+  .bg-coursera-blue {
+    background-color: #0056D2;
+  }
+
+  /* Natural course card */
+  .course-card {
+    @apply bg-white border border-slate-200/80 rounded-xl overflow-hidden flex flex-col hover:shadow-md transition-shadow duration-200;
+  }
+
+  /* Minimalist section heading */
+  .section-heading {
+    @apply text-lg font-bold text-slate-900 tracking-tight;
+  }
+
+  /* Coursera-style underline tab button */
+  .tab-underline {
+    @apply px-4 py-2.5 text-sm font-medium border-b-2 transition-colors whitespace-nowrap;
+  }
+  .tab-underline-active {
+    @apply border-[#0056D2] text-[#0056D2];
+  }
+  .tab-underline-inactive {
+    @apply border-transparent text-slate-500 hover:text-slate-800;
+  }
+
+  /* Natural pill filter */
+  .skill-pill {
+    @apply rounded-full px-4 py-1.5 text-xs font-medium transition-all border;
+  }
+  .skill-pill-active {
+    @apply bg-[#0056D2] text-white border-[#0056D2] shadow-sm;
+  }
+  .skill-pill-inactive {
+    @apply bg-white text-slate-600 border-slate-200 hover:border-[#0056D2] hover:text-[#0056D2];
+  }
+
+  .gradient-brand {
+    background: linear-gradient(135deg, #0056D2 0%, #1D4ED8 100%);
+  }
+
+  .gradient-text {
+    background: linear-gradient(135deg, #0056D2 0%, #1E40AF 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  .glass {
+    @apply bg-white/80 backdrop-blur-xl border border-white/60 shadow-sm;
+  }
+
+  .shadow-saas {
+    box-shadow: 0 4px 20px -2px rgba(0, 86, 210, 0.04), 0 2px 6px -1px rgba(0, 0, 0, 0.02);
+  }
+
+  .shadow-saas-hover {
+    box-shadow: 0 12px 30px -4px rgba(0, 86, 210, 0.12), 0 4px 12px -2px rgba(0, 0, 0, 0.04);
+  }
+
+  .perspective-1000 {
+    perspective: 1500px !important;
+    perspective-origin: center !important;
+  }
+
+  .flip-card-inner {
+    transition: transform 0.65s cubic-bezier(0.2, 0.8, 0.2, 1) !important;
+    transform-style: preserve-3d !important;
+    will-change: transform;
+    -webkit-font-smoothing: subpixel-antialiased;
+  }
+
+  .rotate-y-180 {
+    transform: rotateY(180deg) !important;
+  }
+
+  .backface-hidden {
+    backface-visibility: hidden !important;
+    -webkit-backface-visibility: hidden !important;
+    transform: translateZ(0);
+  }
+
+  .safe-area-pb {
+    padding-bottom: env(safe-area-inset-bottom, 0);
+  }
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}
+
+/* ── Print Styles for Certificates ── */
+@media print {
+  @page {
+    size: landscape;
+    margin: 0;
+  }
+
+  html, body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .no-print,
+  .print-hide {
+    display: none !important;
+  }
+
+  #printable-certificate {
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100vw !important;
+    height: 100vh !important;
+    z-index: 9999999 !important;
+    background: #ffffff !important;
+    display: flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    padding: 6mm !important;
+    box-sizing: border-box !important;
+    margin: 0 !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  #printable-certificate svg {
+    width: 100% !important;
+    max-height: 98vh !important;
+    height: auto !important;
+    display: block !important;
+  }
+}
+
+/* ── Sonner Toast Notifications: Đặt nút đóng [x] ở góc trên bên phải ── */
+[data-sonner-toaster] {
+  --toast-close-button-start: unset !important;
+  --toast-close-button-end: 0 !important;
+  --toast-close-button-transform: translate(35%, -35%) !important;
+}
+
+[data-sonner-toaster] [data-close-button] {
+  left: unset !important;
+  right: 0 !important;
+  transform: translate(35%, -35%) !important;
+}
+

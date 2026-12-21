@@ -1,0 +1,15 @@
+{
+  "watch": [
+    "server.js",
+    "app.js",
+    "routes",
+    "controllers",
+    "models",
+    "middleware",
+    "config",
+    "services",
+    "utils"
+  ],
+  "ext": "js,json",
+  "legacyWatch": true
+}

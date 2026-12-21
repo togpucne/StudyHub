@@ -1,0 +1,28 @@
+services:
+  backend:
+    build:
+      context: ./web/backend
+      dockerfile: Dockerfile
+    container_name: studyhub-backend
+    restart: unless-stopped
+    ports:
+      - "5000:5000"
+    env_file:
+      - ./web/backend/.env
+    environment:
+      - PORT=5000
+      - NODE_ENV=production
+
+  frontend:
+    build:
+      context: ./web/frontend
+      dockerfile: Dockerfile
+      args:
+        - VITE_API_URL=/api
+        - VITE_SOCKET_URL=/
+    container_name: studyhub-frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
