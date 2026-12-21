@@ -1,0 +1,85 @@
+services:
+  - type: web
+    name: studyhub-backend
+    runtime: node
+    region: singapore
+    plan: free
+    rootDir: web/backend
+    buildCommand: npm ci --omit=dev
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: ALLOW_VERCEL_PREVIEWS
+        value: "true"
+      - key: JWT_EXPIRES_IN
+        value: 1d
+      - key: REFRESH_TOKEN_EXPIRES_IN
+        value: 7d
+      - key: BEEKNOEE_BASE_URL
+        value: https://platform.beeknoee.com/api/v1
+      - key: AI_MODEL
+        value: bee-tok/claude-haiku-5-5
+      - key: AI_TEACHER_MODEL
+        value: bee/gpt-6-luna
+      - key: AI_ADMIN_MODEL
+        value: bee/claude-sonnet-5
+      - key: AI_DEMAND_THRESHOLD
+        value: "3"
+      - key: PAYMENT_MOCK
+        value: "false"
+      - key: MONGODB_URI
+        sync: false
+      - key: JWT_SECRET
+        sync: false
+      - key: REFRESH_TOKEN_SECRET
+        sync: false
+      - key: CLIENT_URL
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: ADMIN_FRONTEND_URL
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      - key: GOOGLE_REDIRECT_URI
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_SENDER_EMAIL
+        sync: false
+      - key: BREVO_SENDER_NAME
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: BEEKNOEE_API_KEY
+        sync: false
+      - key: MOMO_PARTNER_CODE
+        sync: false
+      - key: MOMO_ACCESS_KEY
+        sync: false
+      - key: MOMO_SECRET_KEY
+        sync: false
+      - key: MOMO_ENDPOINT
+        sync: false
+      - key: MOMO_QUERY_ENDPOINT
+        sync: false
+      - key: MOMO_REDIRECT_URL
+        sync: false
+      - key: MOMO_IPN_URL
+        sync: false
+      - key: SEPAY_WEBHOOK_SECRET
+        sync: false
+

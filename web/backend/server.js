@@ -11,7 +11,7 @@ if (typeof net.setDefaultAutoSelectFamily === 'function') {
 
 import http from 'http';
 import { Server } from 'socket.io';
-import app from './app.js';
+import app, { isOriginAllowed } from './app.js';
 import { connectDB } from './config/db.js';
 import { onlineUsers } from './controllers/chat/chat.controller.js';
 
@@ -21,9 +21,16 @@ const server = http.createServer(app);
 
 const io = new Server(server, {
   cors: {
-    origin: '*',
+    origin: (origin, callback) => {
+      if (isOriginAllowed(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error('Not allowed by CORS'));
+    },
     methods: ['GET', 'POST'],
+    credentials: true,
   },
+  transports: ['websocket', 'polling'],
 });
 
 app.set('io', io);
@@ -237,8 +244,13 @@ connectDB().then(async () => {
   import('./config/seed.js').then((s) => s.seedInitialCourses());
 });
 
-server.listen(PORT, () => {
-  console.log(`Server running in development mode on port ${PORT} with Socket.IO`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Server running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT} with Socket.IO`);
+});
+
+process.on('SIGTERM', () => {
+  console.log('SIGTERM received. Closing HTTP server gracefully...');
+  server.close(() => process.exit(0));
 });
 
 process.on('unhandledRejection', (err, promise) => {
