@@ -39,7 +39,7 @@ export function cosineSimilarity(vecA, vecB) {
  * @param {object} options - { topK, category, minScore }
  */
 export async function searchSimilarKnowledge(query, options = {}) {
-  const { topK = 3, category = null, minScore = 0.40 } = options;
+  const { topK = 3, category = null, minScore = 0.18 } = options;
 
   if (!query || typeof query !== 'string' || !query.trim()) {
     return [];
