@@ -763,6 +763,30 @@ QUY TẮC BẮT BUỘC:
       };
     }
 
+    if (col && col !== 'student_transactions') {
+      const displayName = COLLECTION_DISPLAY_NAMES[col] || 'Dữ liệu hệ thống StudyHub';
+      const totalCount = verifiedMetrics?.totalCount ?? 0;
+      return {
+        success: false,
+        error: err.message,
+        insights: {
+          executiveSummary: `Dữ liệu ${displayName.toLowerCase()} đã được đối soát trực tiếp trên hệ thống với tổng cộng ${totalCount} bản ghi.`,
+          keyFindings: [
+            {
+              finding: `Hệ thống ghi nhận ${totalCount} bản ghi thuộc mục ${displayName}.`,
+              evidenceMetric: `Tổng số (${displayName})`,
+              evidenceValue: `${totalCount}`,
+              evidenceSource: displayName,
+              significance: 'Số liệu được đối soát trực tiếp từ cơ sở dữ liệu StudyHub',
+            },
+          ],
+          actionableRecommendations: [
+            `Tiếp tục theo dõi xu hướng biến động của ${displayName.toLowerCase()} để hỗ trợ quyết định vận hành.`,
+          ],
+        },
+      };
+    }
+
     return {
       success: false,
       error: err.message,

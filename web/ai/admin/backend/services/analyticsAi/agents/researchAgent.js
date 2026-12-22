@@ -56,6 +56,40 @@ function toIsoOrNull(val) {
 }
 
 /**
+ * Infer fallback collection from Vietnamese query keywords when LLM Research fails.
+ */
+export function inferFallbackCollection(query) {
+  const q = (query || '').toLowerCase();
+  if (q.includes('lĩnh vực')) return 'fields';
+  if (q.includes('đề xuất lộ trình')) return 'airoadmapproposals';
+  if (q.includes('đề xuất khóa học') || q.includes('đề xuất khoá học') || q.includes('đề xuất mở khóa') || q.includes('đề xuất')) return 'aicourseproposals';
+  if (q.includes('lộ trình')) return 'roadmaps';
+  if (q.includes('nghề nghiệp')) return 'aicareerintents';
+  if (q.includes('rút tiền')) return 'teacher_withdrawals';
+  if (q.includes('voucher')) return 'vouchers';
+  if (q.includes('coupon') || q.includes('mã giảm giá')) return 'coupons';
+  if (q.includes('chứng chỉ')) return 'issued_certificates';
+  if (q.includes('sự kiện')) return 'exam_events';
+  if (q.includes('đề thi')) return 'monthlyexams';
+  if (q.includes('ngân hàng câu hỏi')) return 'questionbanks';
+  if (q.includes('câu hỏi')) return 'questions';
+  if (q.includes('bài thi') || q.includes('điểm')) return 'quiz_attempts';
+  if (q.includes('đánh giá giảng viên') || q.includes('review')) return 'instructorreviews';
+  if (q.includes('flashcard') || q.includes('thẻ ghi nhớ')) return 'flashcardsets';
+  if (q.includes('sepay')) return 'sepaypayments';
+  if (q.includes('đơn hàng')) return 'orders';
+  if (q.includes('ví tổng') || q.includes('ví')) return 'adminwallets';
+  if (q.includes('drive') || q.includes('tài liệu')) return 'drivefiles';
+  if (q.includes('tin nhắn')) return 'messages';
+  if (q.includes('thông báo')) return 'notifications';
+  if (q.includes('phân quyền') || q.includes('quyền')) return 'rolepermissions';
+  if (q.includes('doanh thu') || q.includes('doanh số') || q.includes('giao dịch')) return 'student_transactions';
+  if (q.includes('khóa học') || q.includes('khoá học')) return 'courses';
+  if (q.includes('học viên') || q.includes('giảng viên') || q.includes('người dùng')) return 'users';
+  return 'student_transactions';
+}
+
+/**
  * Run Research Agent
  */
 export async function runResearchAgent({ query, currentSystemDate = new Date().toISOString() }) {
@@ -188,12 +222,13 @@ Lưu ý: Nếu câu hỏi không nêu rõ khoảng thời gian cụ thể (ví d
     };
   } catch (error) {
     console.error('[ResearchAgent] Error:', error.message);
+    const fallbackCol = inferFallbackCollection(query);
     return {
       success: false,
       error: error.message,
-      // Fallback plan
+      // Fallback plan inferred from Vietnamese query keywords
       plan: {
-        intent: 'fallback_revenue_overview',
+        intent: 'fallback_analytics',
         userGoal: query,
         timeRange: {
           currentPeriod: {
@@ -203,9 +238,11 @@ Lưu ý: Nếu câu hỏi không nêu rõ khoảng thời gian cụ thể (ví d
           },
           comparePeriod: null,
         },
-        primaryCollection: 'student_transactions',
-        secondaryCollections: ['courses'],
-        targetMetrics: [{ name: 'totalRevenue', field: 'receivedAmount', aggregation: 'sum' }],
+        primaryCollection: fallbackCol,
+        secondaryCollections: fallbackCol === 'fields' || fallbackCol === 'roadmaps' ? ['courses', 'student_transactions'] : ['courses'],
+        targetMetrics: fallbackCol === 'student_transactions'
+          ? [{ name: 'totalRevenue', field: 'receivedAmount', aggregation: 'sum' }]
+          : [],
         requiresVisualization: true,
         requiresDeepInsights: true
       }
@@ -213,4 +250,4 @@ Lưu ý: Nếu câu hỏi không nêu rõ khoảng thời gian cụ thể (ví d
   }
 }
 
-export default { runResearchAgent };
+export default { runResearchAgent, inferFallbackCollection };

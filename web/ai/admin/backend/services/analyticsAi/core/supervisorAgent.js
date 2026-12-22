@@ -403,23 +403,36 @@ export class SupervisorAgent {
       const researchStart = Date.now();
       const researchRes = await runResearchAgent({ query });
 
-      if (!researchRes.success || !researchRes.plan) {
-        throw new Error(`Research Agent thất bại: ${researchRes.error || 'Không sinh được Analysis Plan'}`);
+      if (!researchRes?.plan) {
+        throw new Error(`Research Agent thất bại: ${researchRes?.error || 'Không sinh được Analysis Plan'}`);
       }
       analysisPlan = researchRes.plan;
-      this.logAgent('researchAgent', 'success', Date.now() - researchStart);
+      if (researchRes.success) {
+        this.logAgent('researchAgent', 'success', Date.now() - researchStart);
+      } else {
+        const resWarn = `Research Agent dùng kế hoạch dự phòng: ${researchRes.error || 'Lỗi phân tích'}`;
+        this.warnings.push(resWarn);
+        this.logAgent('researchAgent', 'warning', Date.now() - researchStart, resWarn);
+      }
 
       // ── STEP 3: DATA ANALYST AGENT & QUERYGUARD (Levels 1, 2, 3) ──────────────
       this.transition(SUPERVISOR_STATES.ANALYZING, { message: 'Data Analyst Agent đang sinh Pipeline và truy vấn an toàn...' });
       const analystStart = Date.now();
-      const analystRes = await runDataAnalystAgent({ analysisPlan, maxRetries: 2 });
+      const analystRes = await runDataAnalystAgent({ analysisPlan, maxRetries: 1 });
 
-      if (!analystRes.success) {
-        throw new Error(`Data Analyst Agent thất bại: ${analystRes.error || 'Truy vấn cơ sở dữ liệu bị từ chối hoặc lỗi'}`);
+      if (analystRes.success) {
+        pipeline = analystRes.pipeline || [];
+        queryData = analystRes.data || [];
+        this.logAgent('dataAnalystAgent', 'success', Date.now() - analystStart);
+      } else {
+        // Never crash the whole report when LLM pipeline generation fails — proceed directly to Ground Truth!
+        const analystFallbackMsg = `Chuyển sang đối soát trực tiếp Ground Truth (${analystRes.error || 'Pipeline AI gặp sự cố'})`;
+        console.warn(`[SupervisorAgent] ${analystFallbackMsg}`);
+        this.warnings.push(analystFallbackMsg);
+        pipeline = [];
+        queryData = [];
+        this.logAgent('dataAnalystAgent', 'fallback', Date.now() - analystStart, analystRes.error || null);
       }
-      pipeline = analystRes.pipeline || [];
-      queryData = analystRes.data || [];
-      this.logAgent('dataAnalystAgent', 'success', Date.now() - analystStart);
 
       // ── STEP 4: VALIDATING & MATH CROSS-CHECKER (Levels 1, 2, 3) ─────────────
       this.transition(SUPERVISOR_STATES.VALIDATING, { message: 'Đang kiểm chứng độc lập số liệu với MongoDB...' });
@@ -483,7 +496,15 @@ export class SupervisorAgent {
       ) {
         effectiveQueryData = requestedTopN ? verifiedMetrics.byCourse.slice(0, requestedTopN) : verifiedMetrics.byCourse;
       } else if (!Array.isArray(queryData) || queryData.length === 0) {
-        if (gtCollection === 'courses' && Array.isArray(verifiedMetrics?.topCoursesByStudents)) {
+        if (gtCollection === 'student_transactions' && Array.isArray(verifiedMetrics?.byCourse) && verifiedMetrics.byCourse.length > 0) {
+          effectiveQueryData = requestedTopN ? verifiedMetrics.byCourse.slice(0, requestedTopN) : verifiedMetrics.byCourse;
+        } else if (gtCollection === 'users') {
+          effectiveQueryData = [
+            { role: 'Học viên', count: verifiedMetrics?.totalStudents ?? 0 },
+            { role: 'Giảng viên', count: verifiedMetrics?.totalTeachers ?? 0 },
+            { role: 'Quản trị viên', count: verifiedMetrics?.totalAdmins ?? 0 },
+          ];
+        } else if (gtCollection === 'courses' && Array.isArray(verifiedMetrics?.topCoursesByStudents)) {
           effectiveQueryData = verifiedMetrics.topCoursesByStudents;
         } else if (gtCollection === 'quiz_attempts' && Array.isArray(verifiedMetrics?.byGrade)) {
           effectiveQueryData = verifiedMetrics.byGrade;
@@ -538,14 +559,16 @@ export class SupervisorAgent {
           verifiedMetrics,
         });
 
-        if (vizRes.success && vizRes.dashboardConfig) {
+        if (vizRes?.dashboardConfig) {
           dashboardConfig = vizRes.dashboardConfig;
+        }
+        if (vizRes?.success && vizRes?.dashboardConfig) {
           this.logAgent('visualizationAgent', 'success', Date.now() - vizStart);
         } else {
-          const vizWarn = `Visualization Agent không sinh được biểu đồ hợp lệ: ${vizRes.error || 'Schema validation failed'}`;
+          const vizWarn = `Visualization Agent dùng biểu đồ dự phòng: ${vizRes?.error || 'Schema validation failed'}`;
           this.warnings.push(vizWarn);
-          this.logAgent('visualizationAgent', 'warning', Date.now() - vizStart, vizWarn);
-          finalStatus = SUPERVISOR_STATES.COMPLETED_WITH_WARNINGS;
+          this.logAgent('visualizationAgent', vizRes?.dashboardConfig ? 'fallback' : 'warning', Date.now() - vizStart, vizWarn);
+          if (!vizRes?.dashboardConfig) finalStatus = SUPERVISOR_STATES.COMPLETED_WITH_WARNINGS;
         }
         this.transition(finalStatus, { message: 'Hoàn tất xử lý biểu đồ.' });
       }
@@ -571,10 +594,16 @@ export class SupervisorAgent {
           }),
         ]);
 
-        // Process Visualization Agent Result
-        if (vizSettled.status === 'fulfilled' && vizSettled.value.success && vizSettled.value.dashboardConfig) {
+        // Process Visualization Agent Result (always preserve deterministic fallback dashboardConfig)
+        if (vizSettled.status === 'fulfilled' && vizSettled.value?.dashboardConfig) {
           dashboardConfig = vizSettled.value.dashboardConfig;
-          this.logAgent('visualizationAgent', 'success', Date.now() - parallelStart);
+          if (vizSettled.value.success) {
+            this.logAgent('visualizationAgent', 'success', Date.now() - parallelStart);
+          } else {
+            const vizWarn = `Visualization Agent dùng biểu đồ dự phòng: ${vizSettled.value?.error || 'Lỗi không xác định'}`;
+            this.warnings.push(vizWarn);
+            this.logAgent('visualizationAgent', 'fallback', Date.now() - parallelStart, vizWarn);
+          }
         } else {
           const errReason = vizSettled.status === 'rejected' ? vizSettled.reason?.message : vizSettled.value?.error;
           const vizWarn = `Visualization Agent gặp sự cố: ${errReason || 'Lỗi không xác định'}`;
@@ -583,10 +612,16 @@ export class SupervisorAgent {
           finalStatus = SUPERVISOR_STATES.COMPLETED_WITH_WARNINGS;
         }
 
-        // Process Insight Agent Result
-        if (insightSettled.status === 'fulfilled' && insightSettled.value.success && insightSettled.value.insights) {
+        // Process Insight Agent Result (always preserve deterministic fallback insights)
+        if (insightSettled.status === 'fulfilled' && insightSettled.value?.insights) {
           insights = insightSettled.value.insights;
-          this.logAgent('insightAgent', 'success', Date.now() - parallelStart);
+          if (insightSettled.value.success) {
+            this.logAgent('insightAgent', 'success', Date.now() - parallelStart);
+          } else {
+            const insightWarn = `Insight Agent dùng nhận định dự phòng: ${insightSettled.value?.error || 'Lỗi không xác định'}`;
+            this.warnings.push(insightWarn);
+            this.logAgent('insightAgent', 'fallback', Date.now() - parallelStart, insightWarn);
+          }
         } else {
           const errReason = insightSettled.status === 'rejected' ? insightSettled.reason?.message : insightSettled.value?.error;
           const insightWarn = `Insight Agent gặp sự cố: ${errReason || 'Lỗi không xác định'}`;
@@ -595,7 +630,6 @@ export class SupervisorAgent {
           finalStatus = SUPERVISOR_STATES.COMPLETED_WITH_WARNINGS;
         }
 
-        // If both failed to deliver, mark overall as completed with warnings because data is still available
         this.transition(finalStatus, { message: 'Hoàn tất phân tích chuyên sâu.' });
       }
 

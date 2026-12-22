@@ -26,6 +26,54 @@ function maskSensitiveContent(str, maxLen = 300) {
  * 6. Converts ISODate("...") and new Date("...") to ISO date strings
  * 7. Removes trailing commas before } or ]
  */
+function cleanJsonCandidate(raw) {
+  return raw
+    // Only strip // comments at line start or after structural delimiters (never inside http:// strings)
+    .replace(/(^|[\r\n,\[{])[ \t]*\/\/[^\r\n]*/g, '$1')
+    // Remove multi-line block comments
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    // Normalize MongoDB shell literals
+    .replace(/ISODate\s*\(\s*(['"][^'"]+['"])\s*\)/g, '$1')
+    .replace(/new\s+Date\s*\(\s*(['"][^'"]+['"])\s*\)/g, '$1')
+    .replace(/ObjectId\s*\(\s*(['"][^'"]+['"])\s*\)/g, '$1')
+    .replace(/NumberLong\s*\(\s*(['"]?-?\d+['"]?)\s*\)/g, (_, n) => n.replace(/['"]/g, ''))
+    .replace(/NumberInt\s*\(\s*(['"]?-?\d+['"]?)\s*\)/g, (_, n) => n.replace(/['"]/g, ''))
+    // Remove trailing commas before } or ]
+    .replace(/,\s*([}\]])/g, '$1')
+    .trim();
+}
+
+function tryParseJsonCandidate(cleaned) {
+  if (!cleaned) return { parsed: null, parseMethod: null };
+  try {
+    return { parsed: JSON.parse(cleaned), parseMethod: 'direct' };
+  } catch (err1) {
+    const firstBracket = cleaned.indexOf('[');
+    const lastBracket = cleaned.lastIndexOf(']');
+    const firstBrace = cleaned.indexOf('{');
+    const lastBrace = cleaned.lastIndexOf('}');
+
+    if (firstBracket !== -1 && lastBracket > firstBracket && (firstBrace === -1 || firstBracket < firstBrace)) {
+      try {
+        return { parsed: JSON.parse(cleaned.substring(firstBracket, lastBracket + 1)), parseMethod: 'array_slice' };
+      } catch (err2) {}
+    }
+
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      try {
+        return { parsed: JSON.parse(cleaned.substring(firstBrace, lastBrace + 1)), parseMethod: 'object_slice' };
+      } catch (err3) {}
+    }
+
+    if (firstBracket !== -1 && lastBracket > firstBracket) {
+      try {
+        return { parsed: JSON.parse(cleaned.substring(firstBracket, lastBracket + 1)), parseMethod: 'array_slice' };
+      } catch (err4) {}
+    }
+  }
+  return { parsed: null, parseMethod: null };
+}
+
 export function extractPipelineFromResponse(text, defaultCollection = 'student_transactions') {
   if (!text || typeof text !== 'string') {
     return {
@@ -37,52 +85,33 @@ export function extractPipelineFromResponse(text, defaultCollection = 'student_t
     };
   }
 
-  // 1. Extract content from Markdown code fences if present
-  let extracted = text.trim();
-  const fenceMatch = text.match(/```(?:json|javascript|js)?\s*([\s\S]*?)```/i);
-  if (fenceMatch) {
-    extracted = fenceMatch[1].trim();
+  // 1. Collect all fenced code blocks (json/javascript/js/bare) plus full text as fallback
+  const candidates = [];
+  for (const match of text.matchAll(/```(?:json|javascript|js)?\s*([\s\S]*?)```/gi)) {
+    if (match[1] && match[1].trim()) {
+      candidates.push(match[1].trim());
+    }
   }
-
-  // 2. Pre-clean: strip comments, ISODate, new Date, and trailing commas
-  let cleaned = extracted
-    // Remove single-line comments
-    .replace(/\/\/[^\r\n]*/g, '')
-    // Remove multi-line comments
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    // Normalize ISODate("...") and new Date("...")
-    .replace(/ISODate\s*\(\s*(['"][^'"]+['"])\s*\)/g, '$1')
-    .replace(/new\s+Date\s*\(\s*(['"][^'"]+['"])\s*\)/g, '$1')
-    // Remove trailing commas before } or ]
-    .replace(/,\s*([}\]])/g, '$1')
-    .trim();
+  // Handle unclosed fence when LLM output hits max_tokens
+  const unclosedFence = text.match(/```(?:json|javascript|js)?\s*([\s\S]+)$/i);
+  if (unclosedFence && unclosedFence[1] && unclosedFence[1].trim()) {
+    candidates.push(unclosedFence[1].trim());
+  }
+  candidates.push(text.trim());
 
   let parsed = null;
   let parseMethod = 'direct';
+  let lastCleaned = '';
 
-  // 3. Attempt direct JSON.parse
-  try {
-    parsed = JSON.parse(cleaned);
-  } catch (err1) {
-    // 4. Fallback: Search for outer-most [ ... ] or { ... }
-    const firstBracket = cleaned.indexOf('[');
-    const lastBracket = cleaned.lastIndexOf(']');
-    const firstBrace = cleaned.indexOf('{');
-    const lastBrace = cleaned.lastIndexOf('}');
-
-    // Prioritize array if [ comes before {
-    if (firstBracket !== -1 && lastBracket > firstBracket && (firstBrace === -1 || firstBracket < firstBrace)) {
-      try {
-        parsed = JSON.parse(cleaned.substring(firstBracket, lastBracket + 1));
-        parseMethod = 'array_slice';
-      } catch (err2) {}
-    }
-
-    if (!parsed && firstBrace !== -1 && lastBrace > firstBrace) {
-      try {
-        parsed = JSON.parse(cleaned.substring(firstBrace, lastBrace + 1));
-        parseMethod = 'object_slice';
-      } catch (err3) {}
+  // 2. Clean and attempt to parse each candidate until one yields a valid object/array
+  for (const candidate of candidates) {
+    const cleaned = cleanJsonCandidate(candidate);
+    lastCleaned = cleaned;
+    const attempt = tryParseJsonCandidate(cleaned);
+    if (attempt.parsed && typeof attempt.parsed === 'object') {
+      parsed = attempt.parsed;
+      parseMethod = attempt.parseMethod;
+      break;
     }
   }
 
@@ -91,7 +120,7 @@ export function extractPipelineFromResponse(text, defaultCollection = 'student_t
       success: false,
       error: 'Không thể giải mã cú pháp JSON từ phản hồi của AI',
       rawText: maskSensitiveContent(text),
-      cleanedText: maskSensitiveContent(cleaned),
+      cleanedText: maskSensitiveContent(lastCleaned),
       pipeline: null,
       collection: defaultCollection,
     };
@@ -151,9 +180,41 @@ export function extractPipelineFromResponse(text, defaultCollection = 'student_t
 /**
  * Run Data Analyst Agent with Automatic QueryGuard Feedback Loop (Max 2 retries)
  */
-export async function runDataAnalystAgent({ analysisPlan, maxRetries = 2 }) {
+export async function runDataAnalystAgent({ analysisPlan, maxRetries = 1 }) {
   if (!analysisPlan || !analysisPlan.primaryCollection) {
     throw new Error('Data Analyst Agent requires a valid Analysis Plan');
+  }
+
+  const canonicalPrimary = resolveCollectionName(analysisPlan.primaryCollection) || analysisPlan.primaryCollection;
+
+  // Safe fast-path for multi-collection schemas ('fields', 'roadmaps') where
+  // MathCrossChecker Ground Truth always performs authoritative cross-collection joins.
+  const fastPathPipelines = {
+    fields: [{ $match: { isActive: { $ne: false } } }, { $limit: 50 }],
+    roadmaps: [{ $limit: 50 }],
+  };
+  if (fastPathPipelines[canonicalPrimary]) {
+    try {
+      const guardResult = validateAndSanitizePipeline({
+        collection: canonicalPrimary,
+        pipeline: fastPathPipelines[canonicalPrimary],
+      });
+      const TargetModel = MODEL_MAP[guardResult.collection];
+      if (TargetModel) {
+        console.log(`[DataAnalystAgent] Fast-path read-only query on "${guardResult.collection}" (Ground Truth handles multi-collection join).`);
+        const queryResult = await TargetModel.aggregate(guardResult.sanitizedPipeline).option(guardResult.enforcedOptions);
+        return {
+          success: true,
+          collection: guardResult.collection,
+          pipeline: guardResult.sanitizedPipeline,
+          explanation: `Truy vấn nhanh dữ liệu ${guardResult.collection} (đối soát chéo chi tiết bởi Cross-Checker)`,
+          data: queryResult,
+          attempts: 0,
+        };
+      }
+    } catch (fastErr) {
+      console.warn(`[DataAnalystAgent] Fast-path warning for "${canonicalPrimary}":`, fastErr.message);
+    }
   }
 
   const promptPayload = `
@@ -163,13 +224,12 @@ ${JSON.stringify(analysisPlan, null, 2)}
 BẮT BUỘC:
 1. CHỈ trả về DUY NHẤT một khối JSON hợp lệ trong \`\`\`json ... \`\`\`.
 2. TUYỆT ĐỐI KHÔNG viết lời giải thích hay văn bản bên ngoài khối JSON.
-3. CẤM dùng ISODate(...), new Date(...) hay comment // trong JSON.
+3. CẤM dùng ISODate(...), new Date(...), ObjectId(...) hay comment // trong JSON.
 4. Định dạng đầu ra bắt buộc:
 {
-  "collection": "${analysisPlan.primaryCollection}",
+  "collection": "${canonicalPrimary}",
   "pipeline": [
     { "$match": { "status": "paid" } }
-    // các stage tiếp theo
   ],
   "explanation": "Giải thích ngắn gọn 1 câu"
 }
@@ -184,6 +244,7 @@ BẮT BUỘC:
   let lastError = null;
 
   while (attempt <= maxRetries) {
+    let replyContent = '';
     try {
       console.log(`[DataAnalystAgent] [DEBUG] Generating aggregation pipeline (attempt ${attempt + 1}/${maxRetries + 1})...`);
       const response = await adminAiClient.chatCompletion({
@@ -193,7 +254,6 @@ BẮT BUỘC:
       });
 
       // Extract raw response text safely
-      let replyContent = '';
       const rawMessageContent = response?.choices?.[0]?.message?.content;
       if (typeof rawMessageContent === 'string') {
         replyContent = rawMessageContent;
@@ -263,6 +323,12 @@ BẮT BUỘC:
 
       if (attempt <= maxRetries) {
         console.warn(`[DataAnalystAgent] Retrying with error feedback to AI model...`);
+        if (replyContent && replyContent.trim()) {
+          messages.push({
+            role: 'assistant',
+            content: replyContent.slice(0, 1500),
+          });
+        }
         messages.push({
           role: 'user',
           content: `TRUY VẤN VỪA SINH BỊ TỪ CHỐI HOẶC GẶP LỖI:
@@ -272,13 +338,13 @@ Yêu cầu sửa lại:
 1. Đảm bảo trả về đúng 1 khối JSON hợp lệ duy nhất trong \`\`\`json ... \`\`\`.
 2. Phải có trường "pipeline" là một MẢNG các stage objects của MongoDB:
 {
-  "collection": "${analysisPlan.primaryCollection}",
+  "collection": "${canonicalPrimary}",
   "pipeline": [
     { "$match": { "status": "paid" } }
   ]
 }
 3. TUYỆT ĐỐI KHÔNG viết lời giải thích bên ngoài JSON.
-4. CẤM dùng ISODate(...) hay new Date(...), chỉ dùng chuỗi ISO 8601.`
+4. CẤM dùng ISODate(...), new Date(...), ObjectId(...) hay comment //, chỉ dùng chuỗi ISO 8601.`
         });
       }
     }
