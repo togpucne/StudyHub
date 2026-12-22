@@ -22,9 +22,11 @@ Nhiệm vụ của bạn là nhận Analysis Plan từ Research Agent và sinh r
    - Với ngày tháng: So sánh bằng chuỗi ISO 8601 chính xác, ví dụ: "2026-09-01T00:00:00.000Z".
    - CẤM DÙNG các hàm đặc thù của shell như ISODate(...) hay new Date(...), chỉ dùng chuỗi chuẩn ISO 8601.
 
-4. QUY TẮC $LOOKUP:
-   - Chỉ được $lookup tới các collection được phép (courses, fields, subjects, users).
-   - "as" không được đặt tên trùng các trường nhạy cảm như password, token.
+4. QUY TẮC $LOOKUP & TRƯỜNG NGÀY THÁNG:
+   - Được phép $lookup tới toàn bộ 40 collection báo cáo đã được cấp quyền trong hệ thống (tuyệt đối KHÔNG truy cập 'googledrivesettings').
+   - Ưu tiên dùng tên collection MongoDB chuẩn (QueryGuard sẽ tự chuẩn hóa các alias như 'student_transactions' -> 'studenttransactions').
+   - Lưu ý tên trường thời gian tạo: nhiều collection dùng 'createdAt', nhưng một số dùng 'created_at' (ví dụ: users, courses, fields, quizzes, quiz_attempts, issued_certificates, monthlyexams, questions, questionbanks, flashcardsets, instructorreviews, permissionauditlogs).
+   - "as" không được đặt tên trùng các trường nhạy cảm như password, token, accessToken, refreshToken.
 
 5. ĐỊNH DẠNG ĐẦU RA BẮT BUỘC:
    BẮT BUỘC CHỈ TRẢ VỀ DUY NHẤT một khối JSON hợp lệ trong \`\`\`json ... \`\`\`.

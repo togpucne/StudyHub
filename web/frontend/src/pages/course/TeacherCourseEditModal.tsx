@@ -12,6 +12,7 @@ import {
 import { udemyCourseService } from "@/services/course/udemyCourse.service";
 import { cloudinaryService } from "@/services/course/cloudinary.service";
 import { fieldService, FieldData } from "@/services/course/field.service";
+import { quizService, QuizData } from "@/services/quiz/quiz.service";
 import type { UdemyCourse, UdemySection } from "@/types";
 import { toast } from "sonner";
 
@@ -44,6 +45,9 @@ export default function TeacherCourseEditModal({
   const [whatYouWillLearn, setWhatYouWillLearn] = useState<string[]>([]);
   const [newObjective, setNewObjective] = useState("");
   const [sections, setSections] = useState<UdemySection[]>([]);
+  const [quizzes, setQuizzes] = useState<QuizData[]>([]);
+  const [finalQuizId, setFinalQuizId] = useState("");
+  const [finalQuizTitle, setFinalQuizTitle] = useState("");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [uploadingThumbnail, setUploadingThumbnail] = useState(false);
 
@@ -77,6 +81,19 @@ export default function TeacherCourseEditModal({
   }, []);
 
   useEffect(() => {
+    if (!isOpen) return;
+    async function loadQuizzes() {
+      try {
+        const data = await quizService.getQuizzes();
+        setQuizzes(data);
+      } catch {
+        console.error("Failed to load quizzes from DB");
+      }
+    }
+    loadQuizzes();
+  }, [isOpen]);
+
+  useEffect(() => {
     if (course) {
       setTitle(course.title || "");
       setSubtitle(course.subtitle || "");
@@ -94,6 +111,8 @@ export default function TeacherCourseEditModal({
       setStatus(course.status === "draft" ? "draft" : "published");
       setWhatYouWillLearn(course.whatYouWillLearn || []);
       setSections(course.sections || []);
+      setFinalQuizId((course as any).finalQuizId || "");
+      setFinalQuizTitle((course as any).finalQuizTitle || "");
     }
   }, [course]);
 
@@ -146,6 +165,11 @@ export default function TeacherCourseEditModal({
       return;
     }
 
+    if (!finalQuizId.trim()) {
+      toast.error("Khóa học phải có ít nhất 1 bài tập / bài thi cuối kỳ!");
+      return;
+    }
+
     try {
       setIsSubmitting(true);
       const matchedFieldIds: string[] = dbFields
@@ -153,7 +177,7 @@ export default function TeacherCourseEditModal({
         .map((f) => f._id)
         .filter((id): id is string => Boolean(id));
 
-      const payload: Partial<UdemyCourse> = {
+      const payload: Partial<UdemyCourse> & { finalQuizId?: string; finalQuizTitle?: string } = {
         title,
         subtitle,
         category: selectedCategories.join(", ") || "Phát triển Web",
@@ -168,7 +192,9 @@ export default function TeacherCourseEditModal({
         description,
         status,
         whatYouWillLearn,
-        sections
+        sections,
+        finalQuizId,
+        finalQuizTitle
       };
 
       const updated = await udemyCourseService.updateCourse(course.id, payload);
@@ -493,7 +519,49 @@ export default function TeacherCourseEditModal({
             </div>
           </div>
 
-          {/* Row 7: Sections & Lectures management */}
+          {/* Row 7: Final Exam / Assignment (Required) */}
+          <div className={`space-y-2 p-4 rounded-xl border ${finalQuizId ? "bg-slate-50 border-slate-200" : "bg-amber-50/50 border-amber-300"}`}>
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-bold text-slate-800">
+                Bài tập / Bài thi cuối kỳ <span className="text-rose-600">*</span>
+              </label>
+              <span
+                className={`text-[10px] font-semibold px-2 py-0.5 rounded border ${
+                  finalQuizId
+                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                    : "bg-amber-50 text-amber-700 border-amber-200"
+                }`}
+              >
+                {finalQuizId ? "Đã chọn" : "Bắt buộc"}
+              </span>
+            </div>
+            <select
+              value={finalQuizId}
+              onChange={(e) => {
+                const val = e.target.value;
+                setFinalQuizId(val);
+                const found = quizzes.find((q) => q._id === val);
+                setFinalQuizTitle(found ? found.title : "");
+              }}
+              className="w-full text-xs bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 focus:ring-2 focus:ring-[#0056D2] focus:outline-none font-semibold cursor-pointer"
+            >
+              <option value="">-- Chọn bài tập / bài thi cuối kỳ --</option>
+              {quizzes
+                .filter((q) => {
+                  if (q._id === finalQuizId) return true;
+                  return !sections.some((sec) =>
+                    sec.lectures.some((lec) => lec.quizId === q._id)
+                  );
+                })
+                .map((q) => (
+                  <option key={q._id} value={q._id}>
+                    {q.title} ({q.quiz_type === "essay" ? "Tự luận" : q.quiz_type === "project" ? "Đồ án" : "Trắc nghiệm"})
+                  </option>
+                ))}
+            </select>
+          </div>
+
+          {/* Row 8: Sections & Lectures management */}
           <div className="space-y-3 pt-2">
             <div className="flex items-center justify-between">
               <label className="text-xs font-bold text-slate-800 flex items-center gap-1.5">

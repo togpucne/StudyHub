@@ -4,7 +4,55 @@ import AICourseProposal from '../../models/aiAdvisor/aiCourseProposal.model.js';
 import AIRoadmapProposal from '../../models/aiAdvisor/aiRoadmapProposal.model.js';
 import { normalizeIntent } from '../../services/aiAdvisor/demandService.js';
 import Certificate from '../../models/certificate/certificate.model.js';
+import { Quiz } from '../../models/quiz/index.model.js';
 import { deleteCourseFolderFromDrive } from '../../services/googleDrive/googleDrive.service.js';
+
+/**
+ * Validate that a course always has a valid, non-duplicated final quiz/assignment.
+ */
+async function validateFinalQuiz({ finalQuizId, finalQuizTitle, sections }) {
+  const trimmedId = finalQuizId ? String(finalQuizId).trim() : '';
+  if (!trimmedId) {
+    return {
+      ok: false,
+      message: 'Khóa học phải có ít nhất 1 bài tập / bài thi cuối kỳ mới được tạo hoặc cập nhật.',
+    };
+  }
+
+  let resolvedTitle = finalQuizTitle ? String(finalQuizTitle).trim() : '';
+  if (mongoose.Types.ObjectId.isValid(trimmedId)) {
+    const quizDoc = await Quiz.findById(trimmedId).select('_id title').lean();
+    if (!quizDoc) {
+      return {
+        ok: false,
+        message: 'Bài tập / bài thi cuối kỳ không tồn tại trong hệ thống. Vui lòng chọn bài khác.',
+      };
+    }
+    if (!resolvedTitle) {
+      resolvedTitle = quizDoc.title || '';
+    }
+  }
+
+  if (Array.isArray(sections)) {
+    const isUsedInLecture = sections.some(
+      (sec) =>
+        Array.isArray(sec?.lectures) &&
+        sec.lectures.some((lec) => lec?.quizId && String(lec.quizId).trim() === trimmedId)
+    );
+    if (isUsedInLecture) {
+      return {
+        ok: false,
+        message: 'Bài tập cuối kỳ không được trùng với bài kiểm tra đã gắn trong bài giảng.',
+      };
+    }
+  }
+
+  return {
+    ok: true,
+    finalQuizId: trimmedId,
+    finalQuizTitle: resolvedTitle,
+  };
+}
 
 // Get all courses created by current teacher (or all courses if admin)
 export const getCourses = async (req, res) => {
@@ -94,11 +142,15 @@ export const createCourse = async (req, res) => {
 
     const parsedSections = await enrichSectionsWithVideoDurations(sanitizeSections(sections));
 
-    const hasFinalQuiz = Boolean(req.body.finalQuizId && String(req.body.finalQuizId).trim());
-    if (!hasFinalQuiz) {
+    const finalQuizCheck = await validateFinalQuiz({
+      finalQuizId: req.body.finalQuizId,
+      finalQuizTitle: req.body.finalQuizTitle,
+      sections: parsedSections,
+    });
+    if (!finalQuizCheck.ok) {
       return res.status(400).json({
         success: false,
-        message: 'Khóa học phải có ít nhất 1 bài thi cuối khóa (Quiz) mới được tạo',
+        message: finalQuizCheck.message,
       });
     }
     const initialSections =
@@ -182,8 +234,8 @@ export const createCourse = async (req, res) => {
       sections: initialSections,
       reviews: [],
       enrolledStudents: [],
-      finalQuizId: req.body.finalQuizId || '',
-      finalQuizTitle: req.body.finalQuizTitle || '',
+      finalQuizId: finalQuizCheck.finalQuizId,
+      finalQuizTitle: finalQuizCheck.finalQuizTitle,
       certificate_id: validCertId,
       certificateId: validCertId || '',
       certificate_template: validCertId ? (req.body.certificate_template || '') : '',
@@ -433,17 +485,26 @@ export const updateCourse = async (req, res) => {
     }
 
     const updateData = { ...req.body };
-    const nextFinalQuizId =
-      updateData.finalQuizId !== undefined ? updateData.finalQuizId : course.finalQuizId;
-    if (!nextFinalQuizId || !String(nextFinalQuizId).trim()) {
-      return res.status(400).json({
-        success: false,
-        message: 'Khóa học phải có ít nhất 1 bài thi cuối khóa (Quiz) mới được cập nhật',
-      });
-    }
     if (updateData.sections) {
       updateData.sections = await enrichSectionsWithVideoDurations(sanitizeSections(updateData.sections));
     }
+    const nextFinalQuizId =
+      updateData.finalQuizId !== undefined ? updateData.finalQuizId : course.finalQuizId;
+    const nextFinalQuizTitle =
+      updateData.finalQuizTitle !== undefined ? updateData.finalQuizTitle : course.finalQuizTitle;
+    const finalQuizCheck = await validateFinalQuiz({
+      finalQuizId: nextFinalQuizId,
+      finalQuizTitle: nextFinalQuizTitle,
+      sections: updateData.sections || course.sections,
+    });
+    if (!finalQuizCheck.ok) {
+      return res.status(400).json({
+        success: false,
+        message: finalQuizCheck.message,
+      });
+    }
+    updateData.finalQuizId = finalQuizCheck.finalQuizId;
+    updateData.finalQuizTitle = finalQuizCheck.finalQuizTitle;
     if (req.body.certificate_id !== undefined || req.body.certificateId !== undefined) {
       const rawCert = req.body.certificate_id || req.body.certificateId || null;
       let chosenCert = null;

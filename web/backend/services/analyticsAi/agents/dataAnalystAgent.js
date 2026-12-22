@@ -1,34 +1,7 @@
 import adminAiClient from '../core/adminAiClient.js';
 import { DATA_ANALYST_SYSTEM_PROMPT } from '../prompts/dataAnalyst.prompt.js';
-import { validateAndSanitizePipeline, QueryGuardError, ALLOWED_COLLECTIONS } from '../core/queryGuard.service.js';
-
-// Import Mongoose Models for Read-Only Execution
-import StudentTransaction from '../../../models/wallet/studentTransaction.model.js';
-import User from '../../../models/user/user.model.js';
-import { Course, Field, Subject } from '../../../models/course/index.model.js';
-import { Quiz, QuizAttempt } from '../../../models/quiz/index.model.js';
-import ExamEvent from '../../../models/quiz/examEvent.model.js';
-import Roadmap from '../../../models/roadmap/roadmap.model.js';
-import IssuedCertificate from '../../../models/certificate/issuedCertificate.model.js';
-import Coupon from '../../../models/coupon/coupon.model.js';
-import Voucher from '../../../models/coupon/voucher.model.js';
-import TeacherWithdrawal from '../../../models/wallet/teacherWithdrawal.model.js';
-
-const MODEL_MAP = {
-  student_transactions: StudentTransaction,
-  users: User,
-  courses: Course,
-  fields: Field,
-  subjects: Subject,
-  quiz_attempts: QuizAttempt,
-  quizzes: Quiz,
-  roadmaps: Roadmap,
-  issued_certificates: IssuedCertificate,
-  coupons: Coupon,
-  vouchers: Voucher,
-  teacher_withdrawals: TeacherWithdrawal,
-  exam_events: ExamEvent,
-};
+import { validateAndSanitizePipeline, QueryGuardError } from '../core/queryGuard.service.js';
+import { MODEL_MAP, resolveCollectionName } from '../core/collectionRegistry.js';
 
 /**
  * Mask sensitive strings (tokens, API keys) for safe debugging
@@ -134,9 +107,9 @@ export function extractPipelineFromResponse(text, defaultCollection = 'student_t
   } else {
     pipeline = parsed.pipeline || parsed.aggregation || parsed.stages || parsed.query || null;
     if (parsed.collection && typeof parsed.collection === 'string') {
-      const colCandidate = parsed.collection.trim();
-      if (ALLOWED_COLLECTIONS.includes(colCandidate)) {
-        collection = colCandidate;
+      const resolvedCol = resolveCollectionName(parsed.collection);
+      if (resolvedCol) {
+        collection = resolvedCol;
       }
     }
     if (parsed.explanation && typeof parsed.explanation === 'string') {
@@ -247,16 +220,20 @@ BẮT BUỘC:
         throw new Error(parseResult.error || 'Data Analyst Agent không trả về pipeline dạng mảng hợp lệ');
       }
 
-      const collectionName = parseResult.collection || analysisPlan.primaryCollection;
+      const resolvedCollection =
+        resolveCollectionName(parseResult.collection) ||
+        resolveCollectionName(analysisPlan.primaryCollection) ||
+        'student_transactions';
       const pipeline = parseResult.pipeline;
 
       // ── STEP 2: QUERYGUARD STRICT VALIDATION ────────────────────────────
-      console.log(`[DataAnalystAgent] [DEBUG] Running QueryGuard on collection: "${collectionName}" with ${pipeline.length} stages...`);
+      console.log(`[DataAnalystAgent] [DEBUG] Running QueryGuard on collection: "${resolvedCollection}" with ${pipeline.length} stages...`);
       const guardResult = validateAndSanitizePipeline({
-        collection: collectionName,
+        collection: resolvedCollection,
         pipeline: pipeline, // Fixed: Pass the extracted pipeline array, never undefined!
       });
 
+      const collectionName = guardResult.collection;
       console.log(`[DataAnalystAgent] [DEBUG] QueryGuard PASS! Enforced limit: ${guardResult.enforcedOptions?.maxTimeMS}ms`);
 
       // ── STEP 3: EXECUTE PIPELINE ON READ-ONLY MONGOOSE MODEL ─────────────

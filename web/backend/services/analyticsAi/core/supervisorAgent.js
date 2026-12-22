@@ -5,6 +5,7 @@ import { runVisualizationAgent } from '../agents/visualizationAgent.js';
 import { runInsightAgent } from '../agents/insightAgent.js';
 import MathCrossChecker from './crossChecker.service.js';
 import AnalyticsReport from '../../../models/analyticsAi/analyticsReport.model.js';
+import { resolveCollectionName } from './collectionRegistry.js';
 
 export const SUPERVISOR_STATES = {
   IDLE: 'idle',
@@ -41,6 +42,14 @@ export async function classifyQuestion(query) {
     'tháng', 'năm', 'quý', 'tuần', 'bài thi', 'kiểm tra', 'chứng chỉ',
     'lĩnh vực', 'môn học', 'lộ trình', 'bao nhiêu', 'tổng số', 'số lượng',
     'tăng trưởng', 'học phí',
+    // Expanded coverage for all 40 reporting collections
+    'đề xuất', 'flashcard', 'thẻ ghi nhớ', 'ngân hàng câu hỏi', 'câu hỏi',
+    'đề thi', 'đánh giá', 'review', 'sao', 'tin nhắn', 'chat', 'hội thoại',
+    'thông báo', 'ví', 'hoa hồng', 'sepay', 'momo', 'thanh toán',
+    'phân quyền', 'quyền', 'drive', 'tài liệu', 'file', 'nghề nghiệp',
+    'mục tiêu', 'advisor', 'tư vấn ai', 'báo cáo ai', 'rút tiền',
+    'coupon', 'voucher', 'mã giảm giá', 'sự kiện', 'kỳ thi', 'xu', 'coin',
+    'tri thức', 'rag',
   ];
   const hasDataKeyword = dataKeywords.some((kw) => q.includes(kw)) || /\btop\s*\d*/i.test(q);
 
@@ -49,11 +58,12 @@ export async function classifyQuestion(query) {
   }
 
   // 2. Fast Heuristic Check for Deep Analysis / Ranking / Top-N (Level 3)
+  const isSimpleCountPrefix = q.includes('bao nhiêu') || q.startsWith('tổng số');
   if (
     (q.includes('phân tích') && (q.includes('so sánh') || q.includes('doanh thu') || q.includes('xu hướng'))) ||
     q.includes('tại sao') ||
     q.includes('nguyên nhân') ||
-    q.includes('đề xuất') ||
+    (q.includes('đề xuất') && !isSimpleCountPrefix) ||
     q.includes('chiến lược') ||
     (q.includes('tháng') && q.includes('so với')) ||
     /\btop\s*\d*/i.test(q) ||
@@ -70,6 +80,7 @@ export async function classifyQuestion(query) {
     q.includes('vượt trội') ||
     q.includes('phổ biến') ||
     q.includes('săn đón') ||
+    q.includes('quan tâm') ||
     q.includes('lộ trình') ||
     q.includes('báo cáo') ||
     q.includes('khuyến mãi') ||
@@ -78,7 +89,13 @@ export async function classifyQuestion(query) {
     q.includes('rút tiền') ||
     q.includes('sự kiện') ||
     q.includes('tư vấn') ||
-    q.includes('đánh giá')
+    q.includes('đánh giá') ||
+    (q.includes('thống kê') && !isSimpleCountPrefix) ||
+    q.includes('tổng hợp') ||
+    q.includes('tình hình') ||
+    q.includes('hiệu suất') ||
+    q.includes('nhu cầu') ||
+    q.includes('xu hướng')
   ) {
     return 3;
   }
@@ -218,6 +235,47 @@ Hãy trả lời trực tiếp, chính xác và ngắn gọn đúng trọng tâm
       return `Hệ thống hiện có ${verifiedMetrics.totalRoadmaps ?? list.length} lộ trình học tập:\n${lines.join('\n')}`;
     }
     return `Theo dữ liệu hệ thống: Hiện có ${verifiedMetrics.totalRoadmaps ?? 0} lộ trình học tập.`;
+  }
+  if (verifiedMetrics?.collection === 'fields') {
+    const list = Array.isArray(verifiedMetrics.byField) ? verifiedMetrics.byField : [];
+    if (list.length > 0) {
+      const lines = list.slice(0, 5).map((f, i) => `${i + 1}. ${f.fieldName}: ${f.learnersCount} học viên (${f.percentage ?? 0}%), ${f.coursesCount} khóa học, ${f.paidOrders ?? 0} lượt mua, ${f.formattedRevenue}`);
+      return `Hệ thống hiện có ${verifiedMetrics.totalFields ?? list.length} lĩnh vực đang hoạt động:\n${lines.join('\n')}`;
+    }
+    return `Theo dữ liệu hệ thống: Hiện có ${verifiedMetrics.totalFields ?? 0} lĩnh vực.`;
+  }
+  if (verifiedMetrics?.collection === 'aicourseproposals') {
+    return `Hệ thống hiện có ${verifiedMetrics.totalProposals ?? 0} đề xuất khóa học mới từ AI.`;
+  }
+  if (verifiedMetrics?.collection === 'airoadmapproposals') {
+    return `Hệ thống hiện có ${verifiedMetrics.totalProposals ?? 0} đề xuất lộ trình mới từ AI.`;
+  }
+  if (verifiedMetrics?.collection === 'aicareerintents') {
+    return `Hệ thống ghi nhận ${verifiedMetrics.totalIntents ?? 0} nhu cầu nghề nghiệp từ học viên (${verifiedMetrics.matchedCount ?? 0} đã khớp lộ trình, ${verifiedMetrics.unmatchedCount ?? 0} chưa có lộ trình phù hợp).`;
+  }
+  if (verifiedMetrics?.collection === 'advisor_logs') {
+    return `Hệ thống ghi nhận ${verifiedMetrics.totalLogs ?? 0} lượt tư vấn AI (tạo ${verifiedMetrics.proposalCreatedCount ?? 0} đề xuất mới, thời gian phản hồi trung bình ${verifiedMetrics.avgTotalMs ?? 0} ms).`;
+  }
+  if (verifiedMetrics?.collection === 'adminwallets') {
+    return `Ví tổng nền tảng: Tổng giá trị giao dịch ${verifiedMetrics.formattedVolume || '0 ₫'}, đã chi trả giảng viên ${verifiedMetrics.formattedPaidToTeachers || '0 ₫'}, phí nền tảng thu được ${verifiedMetrics.formattedPlatformFees || '0 ₫'}.`;
+  }
+  if (verifiedMetrics?.collection === 'orders') {
+    return `Hệ thống có tổng cộng ${verifiedMetrics.totalOrders ?? 0} đơn hàng thanh toán.`;
+  }
+  if (verifiedMetrics?.collection === 'sepaypayments') {
+    return `Hệ thống có tổng cộng ${verifiedMetrics.totalPayments ?? 0} lượt thanh toán qua SePay.`;
+  }
+  if (verifiedMetrics?.collection === 'instructorreviews') {
+    return `Hệ thống hiện có ${verifiedMetrics.totalReviews ?? 0} đánh giá giảng viên với điểm trung bình ${verifiedMetrics.averageRating ?? 0}/5 sao.`;
+  }
+  if (verifiedMetrics?.collection === 'flashcardsets') {
+    return `Hệ thống hiện có ${verifiedMetrics.totalSets ?? 0} bộ thẻ ghi nhớ (${verifiedMetrics.totalCards ?? 0} thẻ, ${verifiedMetrics.totalViews ?? 0} lượt xem, ${verifiedMetrics.totalLearns ?? 0} lượt học).`;
+  }
+  if (verifiedMetrics?.collection === 'drivefiles') {
+    return `Google Drive hiện lưu trữ ${verifiedMetrics.totalFiles ?? 0} tệp tài liệu (${verifiedMetrics.totalSizeMB ?? 0} MB).`;
+  }
+  if (verifiedMetrics?.collection === 'notifications') {
+    return `Hệ thống có ${verifiedMetrics.totalNotifications ?? 0} thông báo (${verifiedMetrics.unreadCount ?? 0} chưa đọc).`;
   }
   if (
     verifiedMetrics?.collection === 'student_transactions' &&
@@ -368,8 +426,15 @@ export class SupervisorAgent {
       const crossStart = Date.now();
 
       // Independent Ground Truth Computation
+      analysisPlan.primaryCollection = resolveCollectionName(analysisPlan.primaryCollection) || analysisPlan.primaryCollection;
+      const qLower = query.toLowerCase();
+      const isFieldQuery = qLower.includes('lĩnh vực') || analysisPlan.primaryCollection === 'fields';
+      if (isFieldQuery) {
+        analysisPlan.primaryCollection = 'fields';
+      }
+
       verifiedMetrics = await MathCrossChecker.computeGroundTruth({
-        collection: analysisPlan.primaryCollection || 'student_transactions',
+        collection: isFieldQuery ? 'fields' : (analysisPlan.primaryCollection || 'student_transactions'),
         timeRange: analysisPlan.timeRange || {},
       });
 
@@ -389,7 +454,6 @@ export class SupervisorAgent {
       // Select effectiveQueryData cleanly across all Admin collections
       const topMatch = query.match(/\btop\s*(\d+)\b/i);
       const requestedTopN = topMatch ? Math.min(20, Math.max(1, parseInt(topMatch[1], 10))) : null;
-      const qLower = query.toLowerCase();
       const isCourseRevenueQuery =
         analysisPlan.primaryCollection === 'student_transactions' &&
         (qLower.includes('khóa học') ||
@@ -408,6 +472,8 @@ export class SupervisorAgent {
 
       if (gtCollection === 'roadmaps' && Array.isArray(verifiedMetrics?.byRoadmap) && verifiedMetrics.byRoadmap.length > 0) {
         effectiveQueryData = requestedTopN ? verifiedMetrics.byRoadmap.slice(0, requestedTopN) : verifiedMetrics.byRoadmap;
+      } else if (gtCollection === 'fields' && Array.isArray(verifiedMetrics?.byField) && verifiedMetrics.byField.length > 0) {
+        effectiveQueryData = requestedTopN ? verifiedMetrics.byField.slice(0, requestedTopN) : verifiedMetrics.byField;
       } else if (
         Array.isArray(verifiedMetrics?.byCourse) &&
         verifiedMetrics.byCourse.length > 0 &&
@@ -417,9 +483,7 @@ export class SupervisorAgent {
       ) {
         effectiveQueryData = requestedTopN ? verifiedMetrics.byCourse.slice(0, requestedTopN) : verifiedMetrics.byCourse;
       } else if (!Array.isArray(queryData) || queryData.length === 0) {
-        if (gtCollection === 'fields' && Array.isArray(verifiedMetrics?.byField)) {
-          effectiveQueryData = verifiedMetrics.byField;
-        } else if (gtCollection === 'courses' && Array.isArray(verifiedMetrics?.topCoursesByStudents)) {
+        if (gtCollection === 'courses' && Array.isArray(verifiedMetrics?.topCoursesByStudents)) {
           effectiveQueryData = verifiedMetrics.topCoursesByStudents;
         } else if (gtCollection === 'quiz_attempts' && Array.isArray(verifiedMetrics?.byGrade)) {
           effectiveQueryData = verifiedMetrics.byGrade;
@@ -431,6 +495,19 @@ export class SupervisorAgent {
           effectiveQueryData = verifiedMetrics.byVoucher;
         } else if (gtCollection === 'teacher_withdrawals' && Array.isArray(verifiedMetrics?.byTeacher)) {
           effectiveQueryData = verifiedMetrics.byTeacher;
+        } else {
+          const fallbackKeys = [
+            'topProposals', 'topRoles', 'byResponseType', 'byCourse', 'topSets',
+            'byStatus', 'byDifficulty', 'byField', 'byModule', 'byType',
+            'bySenderRole', 'byRole', 'byGroup', 'byLevel', 'byPaymentMethod',
+            'byTargetType', 'byTargetRole',
+          ];
+          for (const key of fallbackKeys) {
+            if (Array.isArray(verifiedMetrics?.[key]) && verifiedMetrics[key].length > 0) {
+              effectiveQueryData = verifiedMetrics[key];
+              break;
+            }
+          }
         }
       }
       const silentCrossCheckResult = crossCheckResult.isValid

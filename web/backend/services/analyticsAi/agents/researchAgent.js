@@ -1,6 +1,6 @@
 import adminAiClient from '../core/adminAiClient.js';
 import { RESEARCH_SYSTEM_PROMPT } from '../prompts/research.prompt.js';
-import { ALLOWED_COLLECTIONS } from '../core/queryGuard.service.js';
+import { resolveCollectionName } from '../core/collectionRegistry.js';
 
 /**
  * Safely parse JSON from LLM response (handles markdown fenced code blocks)
@@ -96,14 +96,17 @@ Lưu ý: Nếu câu hỏi không nêu rõ khoảng thời gian cụ thể (ví d
       throw new Error('Research Agent không thể sinh JSON kế hoạch hợp lệ');
     }
 
-    // Validate and sanitize collection
-    let primaryCollection = parsedPlan.primaryCollection || 'student_transactions';
-    if (!ALLOWED_COLLECTIONS.includes(primaryCollection)) {
-      primaryCollection = 'student_transactions';
-    }
+    // Validate and sanitize collection (supports real MongoDB names and snake_case aliases)
+    const primaryCollection = resolveCollectionName(parsedPlan.primaryCollection) || 'student_transactions';
 
     const secondaryCollections = Array.isArray(parsedPlan.secondaryCollections)
-      ? parsedPlan.secondaryCollections.filter((c) => ALLOWED_COLLECTIONS.includes(c))
+      ? Array.from(
+          new Set(
+            parsedPlan.secondaryCollections
+              .map((c) => resolveCollectionName(c))
+              .filter(Boolean)
+          )
+        )
       : [];
 
     // Normalize timeRange

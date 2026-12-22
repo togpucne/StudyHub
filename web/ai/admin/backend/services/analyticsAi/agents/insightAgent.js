@@ -1,22 +1,9 @@
 import adminAiClient from '../core/adminAiClient.js';
 import { INSIGHT_SYSTEM_PROMPT } from '../prompts/insight.prompt.js';
 import { extractJsonFromResponse } from './researchAgent.js';
+import { COLLECTION_DISPLAY_NAMES } from '../core/collectionRegistry.js';
 
-export const COLLECTION_DISPLAY_NAMES = {
-  student_transactions: 'Lịch sử giao dịch đã thanh toán',
-  users: 'Danh sách người dùng',
-  courses: 'Danh sách khóa học',
-  fields: 'Danh mục lĩnh vực',
-  subjects: 'Danh mục môn học',
-  quiz_attempts: 'Kết quả làm bài kiểm tra',
-  quizzes: 'Danh sách bài kiểm tra',
-  roadmaps: 'Lộ trình học tập',
-  issued_certificates: 'Danh sách chứng chỉ đã cấp',
-  coupons: 'Mã giảm giá',
-  vouchers: 'Voucher đổi điểm',
-  teacher_withdrawals: 'Yêu cầu rút tiền giảng viên',
-  exam_events: 'Sự kiện kỳ thi',
-};
+export { COLLECTION_DISPLAY_NAMES };
 
 /**
  * Convert technical/code metric identifiers into plain, non-technical Vietnamese labels.
@@ -100,11 +87,38 @@ const RAW_ID_KEYS = new Set([
   'subject_id',
   'quiz_id',
   'instructor_id',
+  'embedding',
+  'rawAssistantResponse',
+  'answers',
+  'messages',
+  'checkInHistory',
+  'bankInfo',
+  'systemReceivingBank',
 ]);
 
 const DATA_KEY_LABELS = {
   courseTitle: 'Tên khóa học',
-  title: 'Tên khóa học',
+  title: 'Tên',
+  fieldName: 'Tên lĩnh vực',
+  coursesCount: 'Số khóa học',
+  learnersCount: 'Số học viên',
+  paidOrders: 'Số lượt mua',
+  roadmapTitle: 'Tên lộ trình',
+  stepsCount: 'Số khóa học trong lộ trình',
+  demandCount: 'Số lượt đề xuất',
+  distinctStudentCount: 'Số học viên quan tâm',
+  normalizedRole: 'Nghề nghiệp mục tiêu',
+  averageRating: 'Điểm đánh giá trung bình',
+  totalViews: 'Lượt xem',
+  totalLearns: 'Lượt học',
+  totalCards: 'Số thẻ',
+  totalSizeMB: 'Dung lượng (MB)',
+  avgTotalMs: 'Thời gian phản hồi TB (ms)',
+  avgExecutionTimeMs: 'Thời gian xử lý TB (ms)',
+  unreadCount: 'Số chưa đọc',
+  totalTokens: 'Tổng token sử dụng',
+  matchedCount: 'Số đã khớp lộ trình',
+  unmatchedCount: 'Số chưa khớp lộ trình',
   revenue: 'Doanh thu thực nhận (VNĐ)',
   totalRevenue: 'Doanh thu thực nhận (VNĐ)',
   receivedAmount: 'Doanh thu thực nhận (VNĐ)',
@@ -261,7 +275,7 @@ function formatGroundTruthForPrompt(verifiedMetrics, fallbackCount = 0, analysis
     if (Array.isArray(verifiedMetrics.byField) && verifiedMetrics.byField.length > 0) {
       lines.push('- Xếp hạng lĩnh vực theo học viên & doanh thu:');
       verifiedMetrics.byField.slice(0, 10).forEach((f, idx) => {
-        lines.push(`  ${idx + 1}. ${f.fieldName}: ${f.learnersCount} học viên, ${f.coursesCount} khóa học, ${f.formattedRevenue}`);
+        lines.push(`  ${idx + 1}. ${f.fieldName}: ${f.learnersCount} học viên (${f.percentage ?? 0}%), ${f.coursesCount} khóa học, ${f.paidOrders ?? 0} lượt mua, ${f.formattedRevenue}`);
       });
     }
     return lines.join('\n');
@@ -324,6 +338,135 @@ function formatGroundTruthForPrompt(verifiedMetrics, fallbackCount = 0, analysis
   if (col === 'exam_events') {
     return `- Tổng sự kiện kỳ thi: ${verifiedMetrics.totalEvents ?? 0}
 - Trạng thái: ${(verifiedMetrics.byStatus || []).map((s) => `${s.status}: ${s.count}`).join(', ')}`;
+  }
+
+  if (col === 'aicourseproposals') {
+    const lines = [`- Tổng đề xuất khóa học mới từ AI: ${verifiedMetrics.totalProposals ?? 0}`];
+    if (Array.isArray(verifiedMetrics.byStatus)) {
+      lines.push(`- Trạng thái: ${verifiedMetrics.byStatus.map((s) => `${s.status}: ${s.count}`).join(', ')}`);
+    }
+    if (Array.isArray(verifiedMetrics.topProposals) && verifiedMetrics.topProposals.length > 0) {
+      lines.push('- Top đề xuất khóa học được học viên quan tâm nhất:');
+      verifiedMetrics.topProposals.slice(0, 10).forEach((p, i) => {
+        lines.push(`  ${i + 1}. ${p.title} (${p.category || 'Chung'}): ${p.demandCount} lượt đề xuất, ${p.distinctStudentCount} học viên, trạng thái: ${p.status}`);
+      });
+    }
+    return lines.join('\n');
+  }
+
+  if (col === 'airoadmapproposals') {
+    const lines = [`- Tổng đề xuất lộ trình mới từ AI: ${verifiedMetrics.totalProposals ?? 0}`];
+    if (Array.isArray(verifiedMetrics.topProposals) && verifiedMetrics.topProposals.length > 0) {
+      verifiedMetrics.topProposals.slice(0, 10).forEach((p, i) => {
+        lines.push(`  ${i + 1}. ${p.title} (${p.targetRole || 'Chung'}): ${p.demandCount} lượt đề xuất, ${p.distinctStudentCount} học viên, trạng thái: ${p.status}`);
+      });
+    }
+    return lines.join('\n');
+  }
+
+  if (col === 'aicareerintents') {
+    const lines = [
+      `- Tổng nhu cầu nghề nghiệp ghi nhận: ${verifiedMetrics.totalIntents ?? 0} (đã khớp lộ trình: ${verifiedMetrics.matchedCount ?? 0}, chưa khớp: ${verifiedMetrics.unmatchedCount ?? 0})`,
+    ];
+    if (Array.isArray(verifiedMetrics.topRoles) && verifiedMetrics.topRoles.length > 0) {
+      lines.push('- Top nghề nghiệp được quan tâm nhất:');
+      verifiedMetrics.topRoles.slice(0, 10).forEach((r, i) => {
+        lines.push(`  ${i + 1}. ${r.normalizedRole}: ${r.count} lượt`);
+      });
+    }
+    return lines.join('\n');
+  }
+
+  if (col === 'advisor_logs') {
+    return `- Tổng lượt tư vấn AI: ${verifiedMetrics.totalLogs ?? 0}
+- Tạo đề xuất mới: ${verifiedMetrics.proposalCreatedCount ?? 0}, lỗi đọc dữ liệu: ${verifiedMetrics.parseErrorCount ?? 0}, thời gian phản hồi TB: ${verifiedMetrics.avgTotalMs ?? 0} ms
+- Phân loại phản hồi: ${(verifiedMetrics.byResponseType || []).map((t) => `${t.responseType}: ${t.count}`).join(', ')}`;
+  }
+
+  if (col === 'orders') {
+    return `- Tổng đơn hàng thanh toán: ${verifiedMetrics.totalOrders ?? 0}
+- Theo trạng thái: ${(verifiedMetrics.byStatus || []).map((s) => `${s.status}: ${s.count} đơn (${s.formattedAmount})`).join(', ')}
+- Phương thức thanh toán: ${(verifiedMetrics.byPaymentMethod || []).map((m) => `${m.paymentMethod}: ${m.count}`).join(', ')}`;
+  }
+
+  if (col === 'sepaypayments') {
+    return `- Tổng lượt thanh toán SePay: ${verifiedMetrics.totalPayments ?? 0}
+- Theo trạng thái: ${(verifiedMetrics.byStatus || []).map((s) => `${s.status}: ${s.count} lượt (${s.formattedAmount})`).join(', ')}`;
+  }
+
+  if (col === 'adminwallets') {
+    return `- Tổng khối lượng giao dịch ví tổng: ${verifiedMetrics.formattedVolume || '0 ₫'}
+- Đã chi trả cho giảng viên: ${verifiedMetrics.formattedPaidToTeachers || '0 ₫'}
+- Phí nền tảng thu được: ${verifiedMetrics.formattedPlatformFees || '0 ₫'}`;
+  }
+
+  if (col === 'monthlyexams') {
+    return `- Tổng đề thi định kỳ: ${verifiedMetrics.totalMonthlyExams ?? 0}
+- Trạng thái: ${(verifiedMetrics.byStatus || []).map((s) => `${s.status}: ${s.count}`).join(', ')}
+- Theo lĩnh vực: ${(verifiedMetrics.byField || []).map((f) => `${f.field}: ${f.count}`).join(', ')}`;
+  }
+
+  if (col === 'questionbanks') {
+    return `- Tổng ngân hàng câu hỏi: ${verifiedMetrics.totalBanks ?? 0}
+- Theo loại: ${(verifiedMetrics.byType || []).map((t) => `${t.type}: ${t.count}`).join(', ')}
+- Trạng thái: ${(verifiedMetrics.byStatus || []).map((s) => `${s.status}: ${s.count}`).join(', ')}`;
+  }
+
+  if (col === 'questions') {
+    return `- Tổng câu hỏi: ${verifiedMetrics.totalQuestions ?? 0}
+- Độ khó: ${(verifiedMetrics.byDifficulty || []).map((d) => `${d.difficulty}: ${d.count}`).join(', ')}
+- Loại: ${(verifiedMetrics.byType || []).map((t) => `${t.type}: ${t.count}`).join(', ')}`;
+  }
+
+  if (col === 'instructorreviews') {
+    const lines = [`- Tổng đánh giá giảng viên: ${verifiedMetrics.totalReviews ?? 0}, điểm trung bình: ${verifiedMetrics.averageRating ?? 0}/5 sao`];
+    if (Array.isArray(verifiedMetrics.byCourse) && verifiedMetrics.byCourse.length > 0) {
+      lines.push(`- Theo khóa học: ${verifiedMetrics.byCourse.slice(0, 8).map((c) => `${c.courseTitle}: ${c.count} đánh giá (${c.avgRating}/5)`).join('; ')}`);
+    }
+    return lines.join('\n');
+  }
+
+  if (col === 'flashcardsets') {
+    const lines = [`- Tổng bộ thẻ Flashcard: ${verifiedMetrics.totalSets ?? 0} (${verifiedMetrics.totalCards ?? 0} thẻ, ${verifiedMetrics.totalViews ?? 0} lượt xem, ${verifiedMetrics.totalLearns ?? 0} lượt học)`];
+    if (Array.isArray(verifiedMetrics.topSets) && verifiedMetrics.topSets.length > 0) {
+      lines.push(`- Top bộ thẻ nổi bật: ${verifiedMetrics.topSets.slice(0, 8).map((s) => `${s.title} (${s.totalLearns} lượt học, ${s.totalViews} lượt xem)`).join('; ')}`);
+    }
+    return lines.join('\n');
+  }
+
+  if (col === 'drivefiles') {
+    return `- Tổng tệp tài liệu Drive: ${verifiedMetrics.totalFiles ?? 0} (tổng dung lượng: ${verifiedMetrics.totalSizeMB ?? 0} MB)
+- Theo chức năng: ${(verifiedMetrics.byModule || []).map((m) => `${m.module}: ${m.count}`).join(', ')}`;
+  }
+
+  if (col === 'messages') {
+    return `- Tổng tin nhắn trao đổi: ${verifiedMetrics.totalMessages ?? 0}
+- Theo vai trò: ${(verifiedMetrics.bySenderRole || []).map((r) => `${r.senderRole}: ${r.count}`).join(', ')}`;
+  }
+
+  if (col === 'notifications') {
+    return `- Tổng thông báo: ${verifiedMetrics.totalNotifications ?? 0} (chưa đọc: ${verifiedMetrics.unreadCount ?? 0})
+- Theo loại: ${(verifiedMetrics.byType || []).map((t) => `${t.type}: ${t.count}`).join(', ')}`;
+  }
+
+  if (col === 'analyticsreports') {
+    return `- Tổng báo cáo AI quản trị: ${verifiedMetrics.totalReports ?? 0}, thời gian xử lý TB: ${verifiedMetrics.avgExecutionTimeMs ?? 0} ms, tổng token: ${verifiedMetrics.totalTokens ?? 0}
+- Theo cấp độ: ${(verifiedMetrics.byLevel || []).map((l) => `${l.level}: ${l.count}`).join(', ')}`;
+  }
+
+  if (col === 'permissionauditlogs') {
+    return `- Tổng nhật ký thay đổi phân quyền: ${verifiedMetrics.totalCount ?? 0}
+- Theo đối tượng: ${(verifiedMetrics.byTargetType || []).map((t) => `${t.targetType}: ${t.count}`).join(', ')}`;
+  }
+
+  if (col === 'rolepermissions') {
+    return `- Tổng cấu hình quyền theo vai trò: ${verifiedMetrics.totalCount ?? 0}
+- Theo vai trò: ${(verifiedMetrics.byRole || []).map((r) => `${r.role}: ${r.count}`).join(', ')}`;
+  }
+
+  if (col === 'resources') {
+    return `- Tổng tài nguyên phân quyền: ${verifiedMetrics.totalCount ?? 0}
+- Theo nhóm: ${(verifiedMetrics.byGroup || []).map((g) => `${g.group}: ${g.count}`).join(', ')}`;
   }
 
   if (col === 'student_transactions' || verifiedMetrics.totalRevenue !== undefined) {

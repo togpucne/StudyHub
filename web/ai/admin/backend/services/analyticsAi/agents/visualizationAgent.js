@@ -49,7 +49,7 @@ function formatGroundTruthForVizPrompt(verifiedMetrics, fallbackCount = 0, analy
     if (Array.isArray(verifiedMetrics.byField) && verifiedMetrics.byField.length > 0) {
       lines.push('- Thống kê theo lĩnh vực:');
       verifiedMetrics.byField.slice(0, 10).forEach((f, i) => {
-        lines.push(`  ${i + 1}. ${f.fieldName}: ${f.learnersCount} học viên, ${f.coursesCount} khóa học, ${f.formattedRevenue}`);
+        lines.push(`  ${i + 1}. ${f.fieldName}: ${f.learnersCount} học viên (${f.percentage ?? 0}%), ${f.coursesCount} khóa học, ${f.paidOrders ?? 0} lượt mua, ${f.formattedRevenue}`);
       });
     }
     return lines.join('\n');
@@ -91,6 +91,119 @@ function formatGroundTruthForVizPrompt(verifiedMetrics, fallbackCount = 0, analy
 
   if (col === 'exam_events') {
     return `- Tổng sự kiện kỳ thi: ${verifiedMetrics.totalEvents ?? 0}`;
+  }
+
+  if (col === 'aicourseproposals') {
+    const lines = [`- Tổng đề xuất khóa học từ AI: ${verifiedMetrics.totalProposals ?? 0}`];
+    if (Array.isArray(verifiedMetrics.byStatus)) {
+      lines.push(`- Theo trạng thái: ${verifiedMetrics.byStatus.map((s) => `${s.status}: ${s.count}`).join(', ')}`);
+    }
+    if (Array.isArray(verifiedMetrics.topProposals) && verifiedMetrics.topProposals.length > 0) {
+      lines.push(`- Top đề xuất nổi bật: ${verifiedMetrics.topProposals.slice(0, 10).map((p) => `${p.title} (${p.demandCount} lượt, ${p.distinctStudentCount} học viên)`).join('; ')}`);
+    }
+    return lines.join('\n');
+  }
+
+  if (col === 'airoadmapproposals') {
+    const lines = [`- Tổng đề xuất lộ trình từ AI: ${verifiedMetrics.totalProposals ?? 0}`];
+    if (Array.isArray(verifiedMetrics.topProposals) && verifiedMetrics.topProposals.length > 0) {
+      lines.push(`- Top đề xuất: ${verifiedMetrics.topProposals.slice(0, 10).map((p) => `${p.title} (${p.demandCount} lượt)`).join('; ')}`);
+    }
+    return lines.join('\n');
+  }
+
+  if (col === 'aicareerintents') {
+    const lines = [
+      `- Tổng nhu cầu nghề nghiệp: ${verifiedMetrics.totalIntents ?? 0} (khớp lộ trình: ${verifiedMetrics.matchedCount ?? 0}, chưa khớp: ${verifiedMetrics.unmatchedCount ?? 0})`,
+    ];
+    if (Array.isArray(verifiedMetrics.topRoles) && verifiedMetrics.topRoles.length > 0) {
+      lines.push(`- Nghề nghiệp được quan tâm nhất: ${verifiedMetrics.topRoles.slice(0, 10).map((r) => `${r.normalizedRole}: ${r.count}`).join(', ')}`);
+    }
+    return lines.join('\n');
+  }
+
+  if (col === 'advisor_logs') {
+    return `- Tổng lượt tư vấn AI: ${verifiedMetrics.totalLogs ?? 0}
+- Tạo đề xuất mới: ${verifiedMetrics.proposalCreatedCount ?? 0}, lỗi đọc JSON: ${verifiedMetrics.parseErrorCount ?? 0}, thời gian TB: ${verifiedMetrics.avgTotalMs ?? 0} ms
+- Phân loại phản hồi: ${(verifiedMetrics.byResponseType || []).map((t) => `${t.responseType}: ${t.count}`).join(', ')}`;
+  }
+
+  if (col === 'orders') {
+    return `- Tổng đơn hàng: ${verifiedMetrics.totalOrders ?? 0}
+- Theo trạng thái: ${(verifiedMetrics.byStatus || []).map((s) => `${s.status}: ${s.count} đơn (${s.formattedAmount})`).join(', ')}
+- Phương thức: ${(verifiedMetrics.byPaymentMethod || []).map((m) => `${m.paymentMethod}: ${m.count}`).join(', ')}`;
+  }
+
+  if (col === 'sepaypayments') {
+    return `- Tổng giao dịch SePay: ${verifiedMetrics.totalPayments ?? 0}
+- Theo trạng thái: ${(verifiedMetrics.byStatus || []).map((s) => `${s.status}: ${s.count} lượt (${s.formattedAmount})`).join(', ')}`;
+  }
+
+  if (col === 'adminwallets') {
+    return `- Tổng khối lượng giao dịch ví tổng: ${verifiedMetrics.formattedVolume || '0 ₫'}
+- Đã chi trả giảng viên: ${verifiedMetrics.formattedPaidToTeachers || '0 ₫'}
+- Phí nền tảng thu được: ${verifiedMetrics.formattedPlatformFees || '0 ₫'}`;
+  }
+
+  if (col === 'monthlyexams') {
+    return `- Tổng đề thi định kỳ: ${verifiedMetrics.totalMonthlyExams ?? 0}
+- Trạng thái: ${(verifiedMetrics.byStatus || []).map((s) => `${s.status}: ${s.count}`).join(', ')}
+- Lĩnh vực: ${(verifiedMetrics.byField || []).map((f) => `${f.field}: ${f.count}`).join(', ')}`;
+  }
+
+  if (col === 'questionbanks') {
+    return `- Tổng ngân hàng câu hỏi: ${verifiedMetrics.totalBanks ?? 0}
+- Loại: ${(verifiedMetrics.byType || []).map((t) => `${t.type}: ${t.count}`).join(', ')}
+- Trạng thái: ${(verifiedMetrics.byStatus || []).map((s) => `${s.status}: ${s.count}`).join(', ')}`;
+  }
+
+  if (col === 'questions') {
+    return `- Tổng câu hỏi: ${verifiedMetrics.totalQuestions ?? 0}
+- Độ khó: ${(verifiedMetrics.byDifficulty || []).map((d) => `${d.difficulty}: ${d.count}`).join(', ')}
+- Loại: ${(verifiedMetrics.byType || []).map((t) => `${t.type}: ${t.count}`).join(', ')}`;
+  }
+
+  if (col === 'instructorreviews') {
+    return `- Tổng đánh giá giảng viên: ${verifiedMetrics.totalReviews ?? 0}, điểm trung bình: ${verifiedMetrics.averageRating ?? 0}/5`;
+  }
+
+  if (col === 'flashcardsets') {
+    return `- Tổng bộ Flashcard: ${verifiedMetrics.totalSets ?? 0} (${verifiedMetrics.totalCards ?? 0} thẻ, ${verifiedMetrics.totalViews ?? 0} lượt xem, ${verifiedMetrics.totalLearns ?? 0} lượt học)`;
+  }
+
+  if (col === 'drivefiles') {
+    return `- Tổng tệp Drive: ${verifiedMetrics.totalFiles ?? 0} (${verifiedMetrics.totalSizeMB ?? 0} MB)
+- Theo module: ${(verifiedMetrics.byModule || []).map((m) => `${m.module}: ${m.count}`).join(', ')}`;
+  }
+
+  if (col === 'messages') {
+    return `- Tổng tin nhắn: ${verifiedMetrics.totalMessages ?? 0}
+- Theo vai trò người gửi: ${(verifiedMetrics.bySenderRole || []).map((r) => `${r.senderRole}: ${r.count}`).join(', ')}`;
+  }
+
+  if (col === 'notifications') {
+    return `- Tổng thông báo: ${verifiedMetrics.totalNotifications ?? 0} (chưa đọc: ${verifiedMetrics.unreadCount ?? 0})
+- Theo loại: ${(verifiedMetrics.byType || []).map((t) => `${t.type}: ${t.count}`).join(', ')}`;
+  }
+
+  if (col === 'analyticsreports') {
+    return `- Tổng báo cáo AI quản trị: ${verifiedMetrics.totalReports ?? 0}, TB thời gian xử lý: ${verifiedMetrics.avgExecutionTimeMs ?? 0} ms, tổng token: ${verifiedMetrics.totalTokens ?? 0}
+- Theo cấp độ: ${(verifiedMetrics.byLevel || []).map((l) => `${l.level}: ${l.count}`).join(', ')}`;
+  }
+
+  if (col === 'permissionauditlogs') {
+    return `- Tổng nhật ký thay đổi phân quyền: ${verifiedMetrics.totalCount ?? 0}
+- Theo đối tượng: ${(verifiedMetrics.byTargetType || []).map((t) => `${t.targetType}: ${t.count}`).join(', ')}`;
+  }
+
+  if (col === 'rolepermissions') {
+    return `- Tổng cấu hình quyền theo vai trò: ${verifiedMetrics.totalCount ?? 0}
+- Theo vai trò: ${(verifiedMetrics.byRole || []).map((r) => `${r.role}: ${r.count}`).join(', ')}`;
+  }
+
+  if (col === 'resources') {
+    return `- Tổng tài nguyên phân quyền: ${verifiedMetrics.totalCount ?? 0}
+- Theo nhóm: ${(verifiedMetrics.byGroup || []).map((g) => `${g.group}: ${g.count}`).join(', ')}`;
   }
 
   if (col === 'student_transactions' || verifiedMetrics.totalRevenue !== undefined) {
@@ -271,6 +384,52 @@ Hãy sinh cấu hình Dashboard Recharts JSON. Bắt buộc:
               yAxisKey: 'learnersCount',
               yKeys: [{ key: 'learnersCount', name: 'Số học viên', color: '#0056D2' }],
               data: verifiedMetrics.byField.slice(0, 8).map((f) => ({ ...f, name: f.fieldName, value: f.learnersCount })),
+            },
+          ],
+        },
+      };
+    }
+
+    const genericFallbackMap = {
+      aicourseproposals: { title: 'Đề xuất khóa học nổi bật từ AI', dataKey: 'topProposals', xKey: 'title', yKey: 'demandCount', yName: 'Số lượt đề xuất', kpiTitle: 'Tổng đề xuất khóa học', kpiVal: verifiedMetrics?.totalProposals },
+      airoadmapproposals: { title: 'Đề xuất lộ trình nổi bật từ AI', dataKey: 'topProposals', xKey: 'title', yKey: 'demandCount', yName: 'Số lượt đề xuất', kpiTitle: 'Tổng đề xuất lộ trình', kpiVal: verifiedMetrics?.totalProposals },
+      aicareerintents: { title: 'Nhu cầu nghề nghiệp của học viên', dataKey: 'topRoles', xKey: 'normalizedRole', yKey: 'count', yName: 'Số lượt', kpiTitle: 'Tổng nhu cầu nghề nghiệp', kpiVal: verifiedMetrics?.totalIntents },
+      advisor_logs: { title: 'Phân loại phản hồi tư vấn AI', dataKey: 'byResponseType', xKey: 'responseType', yKey: 'count', yName: 'Số lượt', kpiTitle: 'Tổng lượt tư vấn AI', kpiVal: verifiedMetrics?.totalLogs },
+      orders: { title: 'Đơn hàng theo trạng thái', dataKey: 'byStatus', xKey: 'status', yKey: 'count', yName: 'Số đơn', kpiTitle: 'Tổng đơn hàng', kpiVal: verifiedMetrics?.totalOrders },
+      sepaypayments: { title: 'Giao dịch SePay theo trạng thái', dataKey: 'byStatus', xKey: 'status', yKey: 'count', yName: 'Số lượt', kpiTitle: 'Tổng giao dịch SePay', kpiVal: verifiedMetrics?.totalPayments },
+      monthlyexams: { title: 'Đề thi định kỳ theo lĩnh vực', dataKey: 'byField', xKey: 'field', yKey: 'count', yName: 'Số đề thi', kpiTitle: 'Tổng đề thi định kỳ', kpiVal: verifiedMetrics?.totalMonthlyExams },
+      questionbanks: { title: 'Ngân hàng câu hỏi theo loại', dataKey: 'byType', xKey: 'type', yKey: 'count', yName: 'Số ngân hàng', kpiTitle: 'Tổng ngân hàng câu hỏi', kpiVal: verifiedMetrics?.totalBanks },
+      questions: { title: 'Phân bổ câu hỏi theo độ khó', dataKey: 'byDifficulty', xKey: 'difficulty', yKey: 'count', yName: 'Số câu hỏi', kpiTitle: 'Tổng câu hỏi', kpiVal: verifiedMetrics?.totalQuestions },
+      instructorreviews: { title: 'Đánh giá giảng viên theo khóa học', dataKey: 'byCourse', xKey: 'courseTitle', yKey: 'count', yName: 'Số đánh giá', kpiTitle: 'Tổng đánh giá', kpiVal: verifiedMetrics?.totalReviews },
+      flashcardsets: { title: 'Bộ thẻ Flashcard nổi bật', dataKey: 'topSets', xKey: 'title', yKey: 'totalLearns', yName: 'Lượt học', kpiTitle: 'Tổng bộ Flashcard', kpiVal: verifiedMetrics?.totalSets },
+      drivefiles: { title: 'Số tệp Drive theo chức năng', dataKey: 'byModule', xKey: 'module', yKey: 'count', yName: 'Số tệp', kpiTitle: 'Tổng tệp Drive', kpiVal: verifiedMetrics?.totalFiles },
+      messages: { title: 'Tin nhắn theo vai trò người gửi', dataKey: 'bySenderRole', xKey: 'senderRole', yKey: 'count', yName: 'Số tin nhắn', kpiTitle: 'Tổng tin nhắn', kpiVal: verifiedMetrics?.totalMessages },
+      notifications: { title: 'Thông báo theo loại', dataKey: 'byType', xKey: 'type', yKey: 'count', yName: 'Số thông báo', kpiTitle: 'Tổng thông báo', kpiVal: verifiedMetrics?.totalNotifications },
+      analyticsreports: { title: 'Báo cáo AI quản trị theo cấp độ', dataKey: 'byLevel', xKey: 'level', yKey: 'count', yName: 'Số báo cáo', kpiTitle: 'Tổng báo cáo AI', kpiVal: verifiedMetrics?.totalReports },
+      permissionauditlogs: { title: 'Nhật ký phân quyền theo đối tượng', dataKey: 'byTargetType', xKey: 'targetType', yKey: 'count', yName: 'Số lượt', kpiTitle: 'Tổng nhật ký', kpiVal: verifiedMetrics?.totalCount },
+      rolepermissions: { title: 'Phân quyền theo vai trò', dataKey: 'byRole', xKey: 'role', yKey: 'count', yName: 'Số quyền', kpiTitle: 'Tổng bản ghi quyền', kpiVal: verifiedMetrics?.totalCount },
+      resources: { title: 'Tài nguyên phân quyền theo nhóm', dataKey: 'byGroup', xKey: 'group', yKey: 'count', yName: 'Số tài nguyên', kpiTitle: 'Tổng tài nguyên', kpiVal: verifiedMetrics?.totalCount },
+    };
+    const fb = genericFallbackMap[col];
+    if (fb && Array.isArray(verifiedMetrics?.[fb.dataKey]) && verifiedMetrics[fb.dataKey].length > 0) {
+      return {
+        success: false,
+        error: err.message,
+        dashboardConfig: {
+          kpiCards: [
+            { id: `kpi-${col}-total`, title: fb.kpiTitle, rawValue: fb.kpiVal || 0, formattedValue: `${fb.kpiVal || 0}`, trend: 'neutral' },
+          ],
+          charts: [
+            {
+              id: `chart-${col}-fallback`,
+              type: 'bar',
+              title: fb.title,
+              xKey: fb.xKey,
+              xAxisKey: fb.xKey,
+              yKey: fb.yKey,
+              yAxisKey: fb.yKey,
+              yKeys: [{ key: fb.yKey, name: fb.yName, color: '#0056D2' }],
+              data: verifiedMetrics[fb.dataKey].slice(0, 8).map((row) => ({ ...row, name: row[fb.xKey], value: row[fb.yKey] })),
             },
           ],
         },

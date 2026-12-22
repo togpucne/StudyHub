@@ -2,36 +2,49 @@
  * QueryGuard Engine - Multi-layered Security & Validation for MongoDB Aggregation
  * Ensures zero data mutation, prevents indirect injection, and restricts access to approved schemas.
  */
+import {
+  resolveCollectionName,
+  getRealMongoCollectionName,
+} from './collectionRegistry.js';
 
 export const COLLECTION_FIELD_WHITELIST = {
   student_transactions: [
     '_id', 'code', 'studentId', 'studentName', 'courseId', 'courseTitle',
-    'teacherName', 'originalPrice', 'discountAmount', 'receivedAmount',
-    'status', 'promoCode', 'createdAt', 'updatedAt'
+    'teacherId', 'teacherName', 'originalPrice', 'discountAmount', 'receivedAmount',
+    'status', 'promoCode', 'paymentMethod', 'createdAt', 'updatedAt'
   ],
   users: [
     '_id', 'full_name', 'email', 'role', 'status', 'major', 'degree',
-    'specialties', 'enrolled_courses', 'createdAt', 'updatedAt'
+    'specialties', 'fieldId', 'level', 'xp', 'totalXp', 'coinBalance',
+    'streakCount', 'is_online', 'last_login', 'last_active_at', 'lastActiveAt',
+    'onboarding_survey', 'created_at', 'updated_at', 'createdAt', 'updatedAt'
   ],
   courses: [
-    '_id', 'title', 'slug', 'instructor', 'instructor_id', 'category', 'subCategory',
-    'fieldIds', 'field_id', 'subject_id', 'created_by', 'price', 'original_price', 'level', 'status',
-    'studentsCount', 'enrolledStudents', 'rating', 'createdAt', 'updatedAt'
+    '_id', 'title', 'subtitle', 'code', 'category', 'subCategory', 'language',
+    'duration', 'totalHours', 'fieldIds', 'created_by', 'instructorName',
+    'instructorTitle', 'price', 'originalPrice', 'coin', 'isFree', 'badge',
+    'level', 'status', 'isPrivate', 'primaryTopic', 'studentsCount',
+    'enrolledStudents', 'rating', 'ratingCount', 'finalQuizId', 'finalQuizTitle',
+    'created_at', 'updated_at', 'createdAt', 'updatedAt'
   ],
   fields: [
-    '_id', 'name', 'slug', 'description', 'color', 'isActive', 'status', 'createdAt', 'updatedAt'
+    '_id', 'name', 'slug', 'description', 'icon', 'isActive', 'status',
+    'isTeacherProposed', 'created_by', 'created_at', 'updated_at', 'createdAt', 'updatedAt'
   ],
   subjects: [
-    '_id', 'name', 'code', 'field_id', 'description', 'createdAt', 'updatedAt'
+    '_id', 'name', 'code', 'description', 'thumbnail', 'status', 'created_by',
+    'created_at', 'updated_at', 'createdAt', 'updatedAt'
   ],
   quiz_attempts: [
     '_id', 'quiz_id', 'student_id', 'course_id', 'status', 'score',
     'correct_count', 'total_questions', 'duration_taken', 'submitted_at',
-    'created_at', 'createdAt', 'updatedAt'
+    'created_at', 'updated_at', 'createdAt', 'updatedAt'
   ],
   quizzes: [
-    '_id', 'title', 'course_id', 'quiz_type', 'duration', 'pass_score',
-    'total_questions', 'status', 'createdAt', 'updatedAt'
+    '_id', 'title', 'project_code', 'description', 'quiz_type', 'course_id',
+    'duration', 'duration_unit', 'max_score', 'difficulty', 'language',
+    'question_count', 'shuffle_questions', 'status', 'start_date', 'end_date',
+    'created_by', 'created_at', 'updated_at', 'createdAt', 'updatedAt'
   ],
   roadmaps: [
     '_id', 'title', 'slug', 'targetRole', 'minRequiredCourses', 'certificateId',
@@ -39,8 +52,9 @@ export const COLLECTION_FIELD_WHITELIST = {
   ],
   issued_certificates: [
     '_id', 'student_id', 'student_name', 'cert_type', 'reference_id',
-    'reference_title', 'grade', 'gpa', 'letter_grade', 'issuer_name',
-    'is_revoked', 'issue_date', 'status', 'issued_at', 'created_at', 'createdAt', 'updatedAt'
+    'reference_title', 'certificate_template_id', 'issuer_id', 'issuer_name',
+    'grade', 'gpa', 'letter_grade', 'is_revoked', 'revoked_reason', 'revoked_at',
+    'is_reissued', 'issue_date', 'created_at', 'updated_at', 'createdAt', 'updatedAt'
   ],
   coupons: [
     '_id', 'code', 'title', 'description', 'discount_type', 'discount_value',
@@ -54,12 +68,131 @@ export const COLLECTION_FIELD_WHITELIST = {
   ],
   teacher_withdrawals: [
     '_id', 'code', 'teacherId', 'teacherName', 'amount', 'status',
-    'isAutoPayout', 'requestDate', 'createdAt', 'updatedAt'
+    'isAutoPayout', 'autoReason', 'requestDate', 'createdAt', 'updatedAt'
   ],
   exam_events: [
     '_id', 'name', 'type', 'period', 'month', 'fields', 'duration',
     'teacherDeadline', 'studentStart', 'studentEnd', 'note', 'status',
-    'rewardCoinTop1', 'rewardsDistributed', 'deleted_at', 'created_at', 'updated_at'
+    'rewardCoinTop1', 'rewardsDistributed', 'rewardsDistributedAt',
+    'deleted_at', 'createdBy', 'created_at', 'updated_at'
+  ],
+  adminwallets: [
+    '_id', 'commissionConfig', 'totalPlatformVolume', 'totalPaidToTeachers',
+    'totalPlatformFeesCollected', 'createdAt', 'updatedAt'
+  ],
+  orders: [
+    '_id', 'studentId', 'courseId', 'originalAmount', 'discountAmount',
+    'finalAmount', 'paymentMethod', 'status', 'resultCode', 'message',
+    'paidAt', 'createdAt', 'updatedAt'
+  ],
+  sepaypayments: [
+    '_id', 'userId', 'courseId', 'courseIds', 'amount', 'originalAmount',
+    'discountAmount', 'mainCode', 'status', 'expiresAt', 'sepayGateway',
+    'paidAt', 'couponCode', 'createdAt', 'updatedAt'
+  ],
+  certificates: [
+    '_id', 'teacher_id', 'title', 'template_id', 'color_id', 'course_name',
+    'issue_date', 'instructor_name', 'course_ids', 'status', 'type',
+    'created_at', 'updated_at'
+  ],
+  monthlyexams: [
+    '_id', 'teacher', 'teacherName', 'eventId', 'fieldId', 'field',
+    'course', 'courseId', 'month', 'deadline', 'duration', 'passScore',
+    'examType', 'note', 'matrix', 'status', 'submittedAt', 'reviseNote',
+    'created_at', 'updated_at'
+  ],
+  questionbanks: [
+    '_id', 'subject_id', 'field_id', 'course_id', 'title', 'description',
+    'bank_type', 'status', 'created_by', 'created_at', 'updated_at'
+  ],
+  questions: [
+    '_id', 'bank_id', 'question_type', 'content', 'difficulty', 'max_score',
+    'status', 'created_by', 'created_at', 'updated_at'
+  ],
+  instructorreviews: [
+    '_id', 'instructorId', 'userId', 'userName', 'courseTitle', 'rating',
+    'comment', 'helpfulCount', 'date', 'created_at', 'updated_at'
+  ],
+  flashcardsets: [
+    '_id', 'owner_id', 'course_id', 'course_ids', 'title', 'description',
+    'visibility', 'source', 'total_cards', 'total_views', 'total_learns',
+    'created_at', 'updated_at'
+  ],
+  flashcardcards: [
+    '_id', 'set_id', 'front', 'back', 'order_no', 'created_at', 'updated_at'
+  ],
+  aicourseproposals: [
+    '_id', 'title', 'normalizedTitle', 'canonicalTopic', 'aliases', 'description',
+    'reason', 'category', 'level', 'targetAudience', 'estimatedDuration',
+    'status', 'demandCount', 'distinctStudentCount', 'sourceRoadmapProposalId',
+    'assignedTeacherId', 'createdCourseId', 'createdAt', 'updatedAt'
+  ],
+  airoadmapproposals: [
+    '_id', 'roleSlug', 'parentGoal', 'specialization', 'minRequiredCourses',
+    'autoCreatedByGuard', 'baseRoadmapId', 'goalKey', 'goalText',
+    'canonicalTopic', 'title', 'description', 'targetRole', 'status',
+    'demandCount', 'requestCount', 'distinctStudentCount', 'approvedRoadmapId',
+    'generatedBy', 'reviewedBy', 'reviewedAt', 'createdAt', 'updatedAt'
+  ],
+  aicareerintents: [
+    '_id', 'studentId', 'rawText', 'normalizedRole', 'matchedRoadmapId', 'createdAt'
+  ],
+  career_goals: [
+    '_id', 'key', 'name', 'parentGoal', 'aliases', 'description',
+    'status', 'createdAt', 'updatedAt'
+  ],
+  advisor_logs: [
+    '_id', 'timestamp', 'userId', 'userMessage', 'responseType', 'parseError',
+    'hasRawJsonBlocked', 'stepTimers', 'model', 'promptStrategy',
+    'systemPromptVersion', 'parentGoal', 'specialization', 'proposalCreated',
+    'proposalId', 'autoCreatedByGuard', 'hasRoadmapMismatch', 'hasWordingMismatch',
+    'hasCourseMismatch', 'createdAt', 'updatedAt'
+  ],
+  aichatconversations: [
+    '_id', 'studentId', 'title', 'messages', 'createdAt', 'updatedAt'
+  ],
+  aiconversations: [
+    '_id', 'teacher', 'title', 'documents', 'messages', 'createdAt', 'updatedAt'
+  ],
+  knowledgechunks: [
+    '_id', 'documentTitle', 'category', 'chunkIndex', 'tokenCount',
+    'source', 'metadata', 'createdAt', 'updatedAt'
+  ],
+  conversations: [
+    '_id', 'courseId', 'enrolledCourseIds', 'studentId', 'teacherId',
+    'lastMessage', 'lastSenderId', 'lastMessageTime', 'unreadCountStudent',
+    'unreadCountTeacher', 'createdAt', 'updatedAt'
+  ],
+  messages: [
+    '_id', 'conversationId', 'senderId', 'senderRole', 'type', 'text',
+    'isRead', 'isRecalled', 'createdAt', 'updatedAt'
+  ],
+  notifications: [
+    '_id', 'userId', 'targetRole', 'title', 'message', 'type', 'link',
+    'isRead', 'createdAt', 'updatedAt'
+  ],
+  drivefiles: [
+    '_id', 'driveSettingId', 'googleFileId', 'fileName', 'mimeType',
+    'fileSize', 'ownerType', 'ownerId', 'module', 'uploadedBy',
+    'createdAt', 'updatedAt'
+  ],
+  resources: [
+    '_id', 'key', 'name', 'group', 'path', 'has_crud', 'allowed_levels',
+    'portal_scope', 'created_at', 'updated_at'
+  ],
+  rolepermissions: [
+    '_id', 'role', 'resource_key', 'level', 'created_at', 'updated_at'
+  ],
+  userpermissionoverrides: [
+    '_id', 'user_id', 'resource_key', 'level', 'updated_by', 'created_at', 'updated_at'
+  ],
+  permissionauditlogs: [
+    '_id', 'actor_id', 'target_type', 'target_role', 'target_user_id',
+    'resource_key', 'old_level', 'new_level', 'created_at', 'updated_at'
+  ],
+  analyticsreports: [
+    '_id', 'adminId', 'query', 'level', 'state', 'status',
+    'executionTimeMs', 'llmCallsCount', 'tokenUsage', 'createdAt', 'updatedAt'
   ]
 };
 
@@ -122,7 +255,9 @@ export function deserializeExtendedJson(node) {
 
 export const FORBIDDEN_FIELD_NAMES = new Set([
   'password', 'momoRequestId', 'momoOrderId', 'sepayTransactionId',
-  'wallet_address', 'refreshToken', 'apiKey', 'token', 'secret'
+  'wallet_address', 'refreshToken', 'refresh_token', 'accessToken',
+  'google_id', 'accountNumber', 'student_wallet', 'issuer_wallet',
+  'apiKey', 'token', 'secret'
 ]);
 
 export class QueryGuardError extends Error {
@@ -184,10 +319,13 @@ function validateLookupStage(lookupStage) {
     throw new QueryGuardError('Cú pháp $lookup không hợp lệ');
   }
 
-  const targetFrom = spec.from;
-  if (!ALLOWED_COLLECTIONS.includes(targetFrom)) {
-    throw new QueryGuardError(`$lookup tới collection "${targetFrom}" không được cấp quyền`);
+  const resolvedTarget = resolveCollectionName(spec.from);
+  if (!resolvedTarget || !ALLOWED_COLLECTIONS.includes(resolvedTarget)) {
+    throw new QueryGuardError(`$lookup tới collection "${spec.from}" không được cấp quyền`);
   }
+  // Normalize $lookup.from to the real MongoDB collection name so aliases never return empty arrays
+  spec.from = getRealMongoCollectionName(resolvedTarget);
+  const targetFrom = spec.from;
 
   const asField = spec.as;
   if (typeof asField === 'string' && FORBIDDEN_FIELD_NAMES.has(asField.toLowerCase())) {
@@ -228,10 +366,12 @@ export function validateAndSanitizePipeline(...args) {
     pipeline = args[0].pipeline;
   }
 
-  // 1. Check collection whitelist
-  if (!collection || !ALLOWED_COLLECTIONS.includes(collection)) {
+  // 1. Resolve alias & check collection whitelist
+  const resolvedCollection = resolveCollectionName(collection);
+  if (!resolvedCollection || !ALLOWED_COLLECTIONS.includes(resolvedCollection)) {
     throw new QueryGuardError(`Collection "${collection}" không nằm trong danh mục được phép truy vấn`);
   }
+  collection = resolvedCollection;
 
   // 2. Validate pipeline type & length
   if (!Array.isArray(pipeline)) {

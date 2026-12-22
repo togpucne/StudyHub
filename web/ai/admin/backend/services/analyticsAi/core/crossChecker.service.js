@@ -1,29 +1,8 @@
-import StudentTransaction from '../../../models/wallet/studentTransaction.model.js';
-import User from '../../../models/user/user.model.js';
-import { Course, Field, Subject } from '../../../models/course/index.model.js';
-import { Quiz, QuizAttempt } from '../../../models/quiz/index.model.js';
-import ExamEvent from '../../../models/quiz/examEvent.model.js';
-import Roadmap from '../../../models/roadmap/roadmap.model.js';
-import IssuedCertificate from '../../../models/certificate/issuedCertificate.model.js';
-import Coupon from '../../../models/coupon/coupon.model.js';
-import Voucher from '../../../models/coupon/voucher.model.js';
-import TeacherWithdrawal from '../../../models/wallet/teacherWithdrawal.model.js';
-
-const MODEL_MAP = {
-  student_transactions: StudentTransaction,
-  users: User,
-  courses: Course,
-  fields: Field,
-  subjects: Subject,
-  quiz_attempts: QuizAttempt,
-  quizzes: Quiz,
-  roadmaps: Roadmap,
-  issued_certificates: IssuedCertificate,
-  coupons: Coupon,
-  vouchers: Voucher,
-  teacher_withdrawals: TeacherWithdrawal,
-  exam_events: ExamEvent,
-};
+import {
+  MODEL_MAP,
+  resolveCollectionName,
+  getTimestampField,
+} from './collectionRegistry.js';
 
 /**
  * Deterministic Math Cross-Checker
@@ -62,11 +41,22 @@ export class MathCrossChecker {
     return isNaN(d.getTime()) ? null : d;
   }
 
+  static buildDateMatch(collection, fromDate, toDate) {
+    if (!fromDate && !toDate) return {};
+    const tsField = getTimestampField(collection);
+    if (!tsField) return {};
+    const range = {};
+    if (fromDate) range.$gte = fromDate;
+    if (toDate) range.$lte = toDate;
+    return { [tsField]: range };
+  }
+
   /**
    * Independently compute authoritative Ground Truth directly from MongoDB
    * for the given collection and time range.
    */
   static async computeGroundTruth({ collection = 'student_transactions', timeRange = {} }) {
+    collection = resolveCollectionName(collection) || collection;
     const currentPeriod = timeRange?.currentPeriod || (timeRange?.from || timeRange?.to ? timeRange : null);
     const comparePeriod = timeRange?.comparePeriod || timeRange?.previousPeriod;
 
@@ -82,7 +72,7 @@ export class MathCrossChecker {
       }
 
       // 1. Current Period Metrics
-      const currentAgg = await StudentTransaction.aggregate([
+      const currentAgg = await MODEL_MAP.student_transactions.aggregate([
         { $match: matchCurrent },
         {
           $group: {
@@ -103,7 +93,7 @@ export class MathCrossChecker {
       };
 
       // 2. Course Breakdown for Current Period
-      const courseAgg = await StudentTransaction.aggregate([
+      const courseAgg = await MODEL_MAP.student_transactions.aggregate([
         { $match: matchCurrent },
         {
           $group: {
@@ -130,7 +120,7 @@ export class MathCrossChecker {
       const compFrom = this.parseValidDate(comparePeriod?.from);
       const compTo = this.parseValidDate(comparePeriod?.to);
       if (compFrom && compTo) {
-        const compAgg = await StudentTransaction.aggregate([
+        const compAgg = await MODEL_MAP.student_transactions.aggregate([
           {
             $match: {
               status: 'paid',
@@ -176,24 +166,19 @@ export class MathCrossChecker {
 
     // 4. Ground Truth for 'users'
     if (collection === 'users') {
-      const match = {};
-      if (fromDate || toDate) {
-        match.createdAt = {};
-        if (fromDate) match.createdAt.$gte = fromDate;
-        if (toDate) match.createdAt.$lte = toDate;
-      }
+      const match = this.buildDateMatch('users', fromDate, toDate);
 
-      let totalStudents = await User.countDocuments({ ...match, role: 'student' });
-      let totalTeachers = await User.countDocuments({ ...match, role: 'teacher' });
-      let totalAdmins = await User.countDocuments({ ...match, role: 'admin' });
-      let totalUsers = await User.countDocuments(match);
+      let totalStudents = await MODEL_MAP.users.countDocuments({ ...match, role: 'student' });
+      let totalTeachers = await MODEL_MAP.users.countDocuments({ ...match, role: 'teacher' });
+      let totalAdmins = await MODEL_MAP.users.countDocuments({ ...match, role: 'admin' });
+      let totalUsers = await MODEL_MAP.users.countDocuments(match);
 
       // Fallback to all-time totals if timeRange filter yielded 0 (e.g. ResearchAgent defaulted to current month)
       if (totalUsers === 0 && (fromDate || toDate)) {
-        totalStudents = await User.countDocuments({ role: 'student' });
-        totalTeachers = await User.countDocuments({ role: 'teacher' });
-        totalAdmins = await User.countDocuments({ role: 'admin' });
-        totalUsers = await User.countDocuments({});
+        totalStudents = await MODEL_MAP.users.countDocuments({ role: 'student' });
+        totalTeachers = await MODEL_MAP.users.countDocuments({ role: 'teacher' });
+        totalAdmins = await MODEL_MAP.users.countDocuments({ role: 'admin' });
+        totalUsers = await MODEL_MAP.users.countDocuments({});
       }
 
       return {
@@ -209,21 +194,16 @@ export class MathCrossChecker {
 
     // 5. Ground Truth for 'courses'
     if (collection === 'courses') {
-      const match = {};
-      if (fromDate || toDate) {
-        match.createdAt = {};
-        if (fromDate) match.createdAt.$gte = fromDate;
-        if (toDate) match.createdAt.$lte = toDate;
-      }
+      const match = this.buildDateMatch('courses', fromDate, toDate);
 
-      let totalCourses = await Course.countDocuments(match);
+      let totalCourses = await MODEL_MAP.courses.countDocuments(match);
       let courseMatch = match;
       if (totalCourses === 0 && (fromDate || toDate)) {
         courseMatch = {};
-        totalCourses = await Course.countDocuments({});
+        totalCourses = await MODEL_MAP.courses.countDocuments({});
       }
 
-      const topByStudents = await Course.aggregate([
+      const topByStudents = await MODEL_MAP.courses.aggregate([
         { $match: courseMatch },
         {
           $project: {
@@ -255,22 +235,17 @@ export class MathCrossChecker {
 
     // 6. Ground Truth for 'roadmaps' (joins steps -> courses, paid transactions, issued certificates)
     if (collection === 'roadmaps') {
-      const dateMatch = {};
-      if (fromDate || toDate) {
-        dateMatch.createdAt = {};
-        if (fromDate) dateMatch.createdAt.$gte = fromDate;
-        if (toDate) dateMatch.createdAt.$lte = toDate;
-      }
+      const dateMatch = this.buildDateMatch('roadmaps', fromDate, toDate);
 
-      let roadmaps = (fromDate || toDate) ? await Roadmap.find(dateMatch).lean() : await Roadmap.find({}).lean();
+      let roadmaps = (fromDate || toDate) ? await MODEL_MAP.roadmaps.find(dateMatch).lean() : await MODEL_MAP.roadmaps.find({}).lean();
       if (roadmaps.length === 0 && (fromDate || toDate)) {
-        roadmaps = await Roadmap.find({}).lean();
+        roadmaps = await MODEL_MAP.roadmaps.find({}).lean();
       }
 
       const [allCourses, paidTxs, roadmapCerts] = await Promise.all([
-        Course.find({}).select('_id title enrolledStudents studentsCount').lean(),
-        StudentTransaction.find({ status: 'paid' }).select('courseId courseTitle studentId receivedAmount').lean(),
-        IssuedCertificate.find({ cert_type: 'roadmap', is_revoked: { $ne: true } }).select('reference_id reference_title').lean(),
+        MODEL_MAP.courses.find({}).select('_id title enrolledStudents studentsCount').lean(),
+        MODEL_MAP.student_transactions.find({ status: 'paid' }).select('courseId courseTitle studentId receivedAmount').lean(),
+        MODEL_MAP.issued_certificates.find({ cert_type: 'roadmap', is_revoked: { $ne: true } }).select('reference_id reference_title').lean(),
       ]);
 
       const courseById = new Map();
@@ -366,16 +341,23 @@ export class MathCrossChecker {
 
     // 7. Ground Truth for 'fields'
     if (collection === 'fields') {
+      const txMatch = { status: 'paid' };
+      if (fromDate || toDate) {
+        txMatch.createdAt = {};
+        if (fromDate) txMatch.createdAt.$gte = fromDate;
+        if (toDate) txMatch.createdAt.$lte = toDate;
+      }
+
       const [allFields, allCourses, paidTxs, students] = await Promise.all([
-        Field.find({ isActive: { $ne: false } }).lean(),
-        Course.find({}).select('_id title category subCategory fieldIds enrolledStudents').lean(),
-        StudentTransaction.find({ status: 'paid' }).select('courseId courseTitle studentId receivedAmount').lean(),
-        User.find({ role: 'student' }).select('_id').lean(),
+        MODEL_MAP.fields.find({ isActive: { $ne: false } }).lean(),
+        MODEL_MAP.courses.find({}).select('_id title category subCategory fieldIds enrolledStudents').lean(),
+        MODEL_MAP.student_transactions.find(txMatch).select('courseId courseTitle studentId receivedAmount').lean(),
+        MODEL_MAP.users.find({ role: 'student' }).select('_id').lean(),
       ]);
 
       const studentIdSet = new Set(students.map((u) => u._id.toString()));
 
-      const byField = allFields.map((field) => {
+      const rawByField = allFields.map((field) => {
         const fid = field._id.toString();
         const nameLower = (field.name || '').trim().toLowerCase();
 
@@ -388,45 +370,72 @@ export class MathCrossChecker {
 
         const matchedCourseIds = new Set(matchedCourses.map((c) => c._id.toString()));
         const matchedCourseTitles = new Set(matchedCourses.map((c) => (c.title || '').trim().toLowerCase()));
-        const learnerIds = new Set();
+        const studentLearnerIds = new Set();
+        const allLearnerIds = new Set();
 
         for (const c of matchedCourses) {
           if (Array.isArray(c.enrolledStudents)) {
             for (const enr of c.enrolledStudents) {
               const uid = enr?.userId?._id?.toString() || enr?.userId?.toString();
-              if (uid && studentIdSet.has(uid)) learnerIds.add(uid);
+              if (uid) {
+                allLearnerIds.add(uid);
+                if (studentIdSet.has(uid)) studentLearnerIds.add(uid);
+              }
             }
           }
         }
 
         let revenue = 0;
+        let paidOrders = 0;
         for (const tx of paidTxs) {
           const cid = tx.courseId?.toString() || '';
           const titleNorm = (tx.courseTitle || '').trim().toLowerCase();
           if (matchedCourseIds.has(cid) || (titleNorm && matchedCourseTitles.has(titleNorm))) {
             revenue += Number(tx.receivedAmount) || 0;
+            paidOrders += 1;
             const sid = tx.studentId?.toString();
-            if (sid && studentIdSet.has(sid)) learnerIds.add(sid);
+            if (sid) {
+              allLearnerIds.add(sid);
+              if (studentIdSet.has(sid)) studentLearnerIds.add(sid);
+            }
           }
         }
+
+        const learnersCount = Math.max(studentLearnerIds.size, allLearnerIds.size);
 
         return {
           fieldName: field.name,
           coursesCount: matchedCourses.length,
-          learnersCount: learnerIds.size,
+          learnersCount,
+          paidOrders,
           revenue,
           formattedRevenue: this.formatVND(revenue),
         };
-      }).sort((a, b) => {
-        if (b.learnersCount !== a.learnersCount) return b.learnersCount - a.learnersCount;
-        return b.revenue - a.revenue;
       });
+
+      const totalLearnersAcrossFields = rawByField.reduce((sum, f) => sum + f.learnersCount, 0);
+
+      const byField = rawByField
+        .map((f) => ({
+          ...f,
+          percentage:
+            totalLearnersAcrossFields > 0
+              ? +((f.learnersCount / totalLearnersAcrossFields) * 100).toFixed(1)
+              : 0,
+        }))
+        .sort((a, b) => {
+          if (b.learnersCount !== a.learnersCount) return b.learnersCount - a.learnersCount;
+          if (b.revenue !== a.revenue) return b.revenue - a.revenue;
+          if (b.paidOrders !== a.paidOrders) return b.paidOrders - a.paidOrders;
+          return b.coursesCount - a.coursesCount;
+        });
 
       return {
         collection: 'fields',
         isGroundTruth: true,
         totalFields: allFields.length,
         totalCount: allFields.length,
+        totalLearnersAcrossFields,
         byField,
       };
     }
@@ -441,9 +450,9 @@ export class MathCrossChecker {
         attemptMatch.$or = [{ submitted_at: range }, { created_at: range }, { createdAt: range }];
       }
 
-      let attempts = await QuizAttempt.find(attemptMatch).select('score').lean();
+      let attempts = await MODEL_MAP.quiz_attempts.find(attemptMatch).select('score').lean();
       if (attempts.length === 0 && (fromDate || toDate)) {
-        attempts = await QuizAttempt.find({ status: 'submitted' }).select('score').lean();
+        attempts = await MODEL_MAP.quiz_attempts.find({ status: 'submitted' }).select('score').lean();
       }
 
       let scoreSum = 0;
@@ -484,7 +493,7 @@ export class MathCrossChecker {
 
     // 9. Ground Truth for 'issued_certificates'
     if (collection === 'issued_certificates') {
-      const certs = await IssuedCertificate.find({ is_revoked: { $ne: true } })
+      const certs = await MODEL_MAP.issued_certificates.find({ is_revoked: { $ne: true } })
         .select('cert_type reference_title')
         .lean();
 
@@ -516,7 +525,7 @@ export class MathCrossChecker {
 
     // 10. Ground Truth for 'coupons'
     if (collection === 'coupons') {
-      const coupons = await Coupon.find({}).lean();
+      const coupons = await MODEL_MAP.coupons.find({}).lean();
       const byCoupon = coupons
         .map((c) => ({
           code: c.code,
@@ -541,7 +550,7 @@ export class MathCrossChecker {
 
     // 11. Ground Truth for 'vouchers'
     if (collection === 'vouchers') {
-      const vouchers = await Voucher.find({}).lean();
+      const vouchers = await MODEL_MAP.vouchers.find({}).lean();
       const byVoucher = vouchers
         .map((v) => ({
           name: v.name,
@@ -565,7 +574,7 @@ export class MathCrossChecker {
 
     // 12. Ground Truth for 'teacher_withdrawals'
     if (collection === 'teacher_withdrawals') {
-      const withdrawals = await TeacherWithdrawal.find({}).select('teacherName amount status').lean();
+      const withdrawals = await MODEL_MAP.teacher_withdrawals.find({}).select('teacherName amount status').lean();
       const totalAmount = withdrawals.reduce((s, w) => s + (Number(w.amount) || 0), 0);
       const paidAmount = withdrawals.filter((w) => w.status === 'paid').reduce((s, w) => s + (Number(w.amount) || 0), 0);
       const pendingAmount = withdrawals.filter((w) => w.status === 'pending').reduce((s, w) => s + (Number(w.amount) || 0), 0);
@@ -601,7 +610,7 @@ export class MathCrossChecker {
 
     // 13. Ground Truth for 'exam_events'
     if (collection === 'exam_events') {
-      const events = await ExamEvent.find({ deleted_at: null }).select('name status period type').lean();
+      const events = await MODEL_MAP.exam_events.find({ deleted_at: null }).select('name status period type').lean();
       const statusMap = new Map();
       for (const e of events) {
         const st = e.status || 'upcoming';
@@ -618,16 +627,529 @@ export class MathCrossChecker {
       };
     }
 
-    // Default fallback for other collections
+    // 14. Ground Truth for 'aicourseproposals'
+    if (collection === 'aicourseproposals') {
+      const dateMatch = this.buildDateMatch('aicourseproposals', fromDate, toDate);
+      let docs = (fromDate || toDate)
+        ? await MODEL_MAP.aicourseproposals.find(dateMatch).select('title category level status demandCount distinctStudentCount').lean()
+        : await MODEL_MAP.aicourseproposals.find({}).select('title category level status demandCount distinctStudentCount').lean();
+      if (docs.length === 0 && (fromDate || toDate)) {
+        docs = await MODEL_MAP.aicourseproposals.find({}).select('title category level status demandCount distinctStudentCount').lean();
+      }
+      const statusMap = new Map();
+      for (const d of docs) {
+        const st = d.status || 'unknown';
+        statusMap.set(st, (statusMap.get(st) || 0) + 1);
+      }
+      const byStatus = Array.from(statusMap.entries()).map(([status, count]) => ({ status, count }));
+      const topProposals = docs
+        .map((d) => ({
+          title: d.title || 'Đề xuất chưa đặt tên',
+          category: d.category || '',
+          level: d.level || '',
+          demandCount: Number(d.demandCount) || 0,
+          distinctStudentCount: Number(d.distinctStudentCount) || 0,
+          status: d.status || 'unknown',
+        }))
+        .sort((a, b) => (b.demandCount - a.demandCount) || (b.distinctStudentCount - a.distinctStudentCount))
+        .slice(0, 10);
+
+      return {
+        collection: 'aicourseproposals',
+        isGroundTruth: true,
+        totalProposals: docs.length,
+        totalCount: docs.length,
+        byStatus,
+        topProposals,
+      };
+    }
+
+    // 15. Ground Truth for 'airoadmapproposals'
+    if (collection === 'airoadmapproposals') {
+      const dateMatch = this.buildDateMatch('airoadmapproposals', fromDate, toDate);
+      let docs = (fromDate || toDate)
+        ? await MODEL_MAP.airoadmapproposals.find(dateMatch).select('title targetRole status demandCount requestCount distinctStudentCount').lean()
+        : await MODEL_MAP.airoadmapproposals.find({}).select('title targetRole status demandCount requestCount distinctStudentCount').lean();
+      if (docs.length === 0 && (fromDate || toDate)) {
+        docs = await MODEL_MAP.airoadmapproposals.find({}).select('title targetRole status demandCount requestCount distinctStudentCount').lean();
+      }
+      const statusMap = new Map();
+      for (const d of docs) {
+        const st = d.status || 'unknown';
+        statusMap.set(st, (statusMap.get(st) || 0) + 1);
+      }
+      const byStatus = Array.from(statusMap.entries()).map(([status, count]) => ({ status, count }));
+      const topProposals = docs
+        .map((d) => ({
+          title: d.title || d.targetRole || 'Đề xuất lộ trình',
+          targetRole: d.targetRole || '',
+          demandCount: Number(d.demandCount) || 0,
+          requestCount: Number(d.requestCount) || 0,
+          distinctStudentCount: Number(d.distinctStudentCount) || 0,
+          status: d.status || 'unknown',
+        }))
+        .sort((a, b) => (b.demandCount - a.demandCount) || (b.requestCount - a.requestCount))
+        .slice(0, 10);
+
+      return {
+        collection: 'airoadmapproposals',
+        isGroundTruth: true,
+        totalProposals: docs.length,
+        totalCount: docs.length,
+        byStatus,
+        topProposals,
+      };
+    }
+
+    // 16. Ground Truth for 'aicareerintents'
+    if (collection === 'aicareerintents') {
+      const dateMatch = this.buildDateMatch('aicareerintents', fromDate, toDate);
+      let docs = (fromDate || toDate)
+        ? await MODEL_MAP.aicareerintents.find(dateMatch).select('normalizedRole matchedRoadmapId').lean()
+        : await MODEL_MAP.aicareerintents.find({}).select('normalizedRole matchedRoadmapId').lean();
+      if (docs.length === 0 && (fromDate || toDate)) {
+        docs = await MODEL_MAP.aicareerintents.find({}).select('normalizedRole matchedRoadmapId').lean();
+      }
+      let matchedCount = 0;
+      const roleMap = new Map();
+      for (const d of docs) {
+        if (d.matchedRoadmapId) matchedCount++;
+        const role = (d.normalizedRole || 'Khác').trim() || 'Khác';
+        roleMap.set(role, (roleMap.get(role) || 0) + 1);
+      }
+      const topRoles = Array.from(roleMap.entries())
+        .map(([normalizedRole, count]) => ({ normalizedRole, count }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 10);
+
+      return {
+        collection: 'aicareerintents',
+        isGroundTruth: true,
+        totalIntents: docs.length,
+        totalCount: docs.length,
+        matchedCount,
+        unmatchedCount: docs.length - matchedCount,
+        topRoles,
+      };
+    }
+
+    // 17. Ground Truth for 'advisor_logs'
+    if (collection === 'advisor_logs') {
+      const dateMatch = this.buildDateMatch('advisor_logs', fromDate, toDate);
+      let docs = (fromDate || toDate)
+        ? await MODEL_MAP.advisor_logs.find(dateMatch).select('responseType proposalCreated parseError stepTimers').lean()
+        : await MODEL_MAP.advisor_logs.find({}).select('responseType proposalCreated parseError stepTimers').lean();
+      if (docs.length === 0 && (fromDate || toDate)) {
+        docs = await MODEL_MAP.advisor_logs.find({}).select('responseType proposalCreated parseError stepTimers').lean();
+      }
+      const typeMap = new Map();
+      let proposalCreatedCount = 0;
+      let parseErrorCount = 0;
+      let totalMsSum = 0;
+      let totalMsCount = 0;
+      for (const d of docs) {
+        const rt = d.responseType || 'unknown';
+        typeMap.set(rt, (typeMap.get(rt) || 0) + 1);
+        if (d.proposalCreated) proposalCreatedCount++;
+        if (d.parseError) parseErrorCount++;
+        const ms = Number(d.stepTimers?.totalMs);
+        if (!isNaN(ms) && ms > 0) {
+          totalMsSum += ms;
+          totalMsCount++;
+        }
+      }
+      const byResponseType = Array.from(typeMap.entries())
+        .map(([responseType, count]) => ({ responseType, count }))
+        .sort((a, b) => b.count - a.count);
+
+      return {
+        collection: 'advisor_logs',
+        isGroundTruth: true,
+        totalLogs: docs.length,
+        totalCount: docs.length,
+        proposalCreatedCount,
+        parseErrorCount,
+        avgTotalMs: totalMsCount > 0 ? Math.round(totalMsSum / totalMsCount) : 0,
+        byResponseType,
+      };
+    }
+
+    // 18. Ground Truth for 'orders' (Payment status only — NOT official platform revenue)
+    if (collection === 'orders') {
+      const dateMatch = this.buildDateMatch('orders', fromDate, toDate);
+      let docs = (fromDate || toDate)
+        ? await MODEL_MAP.orders.find(dateMatch).select('status paymentMethod finalAmount').lean()
+        : await MODEL_MAP.orders.find({}).select('status paymentMethod finalAmount').lean();
+      if (docs.length === 0 && (fromDate || toDate)) {
+        docs = await MODEL_MAP.orders.find({}).select('status paymentMethod finalAmount').lean();
+      }
+      const statusMap = new Map();
+      const methodMap = new Map();
+      for (const d of docs) {
+        const st = d.status || 'unknown';
+        const cur = statusMap.get(st) || { status: st, count: 0, amount: 0 };
+        cur.count += 1;
+        cur.amount += Number(d.finalAmount) || 0;
+        statusMap.set(st, cur);
+
+        const pm = d.paymentMethod || 'unknown';
+        methodMap.set(pm, (methodMap.get(pm) || 0) + 1);
+      }
+      const byStatus = Array.from(statusMap.values())
+        .map((s) => ({ ...s, formattedAmount: this.formatVND(s.amount) }))
+        .sort((a, b) => b.count - a.count);
+      const byPaymentMethod = Array.from(methodMap.entries())
+        .map(([paymentMethod, count]) => ({ paymentMethod, count }))
+        .sort((a, b) => b.count - a.count);
+
+      return {
+        collection: 'orders',
+        isGroundTruth: true,
+        totalOrders: docs.length,
+        totalCount: docs.length,
+        byStatus,
+        byPaymentMethod,
+      };
+    }
+
+    // 19. Ground Truth for 'sepaypayments' (Payment gateway status only — NOT official platform revenue)
+    if (collection === 'sepaypayments') {
+      const dateMatch = this.buildDateMatch('sepaypayments', fromDate, toDate);
+      let docs = (fromDate || toDate)
+        ? await MODEL_MAP.sepaypayments.find(dateMatch).select('status amount').lean()
+        : await MODEL_MAP.sepaypayments.find({}).select('status amount').lean();
+      if (docs.length === 0 && (fromDate || toDate)) {
+        docs = await MODEL_MAP.sepaypayments.find({}).select('status amount').lean();
+      }
+      const statusMap = new Map();
+      for (const d of docs) {
+        const st = d.status || 'unknown';
+        const cur = statusMap.get(st) || { status: st, count: 0, amount: 0 };
+        cur.count += 1;
+        cur.amount += Number(d.amount) || 0;
+        statusMap.set(st, cur);
+      }
+      const byStatus = Array.from(statusMap.values())
+        .map((s) => ({ ...s, formattedAmount: this.formatVND(s.amount) }))
+        .sort((a, b) => b.count - a.count);
+
+      return {
+        collection: 'sepaypayments',
+        isGroundTruth: true,
+        totalPayments: docs.length,
+        totalCount: docs.length,
+        byStatus,
+      };
+    }
+
+    // 20. Ground Truth for 'adminwallets'
+    if (collection === 'adminwallets') {
+      const wallet = await MODEL_MAP.adminwallets.findOne({})
+        .select('totalPlatformVolume totalPaidToTeachers totalPlatformFeesCollected commissionConfig')
+        .lean();
+      const totalPlatformVolume = Number(wallet?.totalPlatformVolume) || 0;
+      const totalPaidToTeachers = Number(wallet?.totalPaidToTeachers) || 0;
+      const totalPlatformFeesCollected = Number(wallet?.totalPlatformFeesCollected) || 0;
+
+      return {
+        collection: 'adminwallets',
+        isGroundTruth: true,
+        totalCount: wallet ? 1 : 0,
+        totalPlatformVolume,
+        formattedVolume: this.formatVND(totalPlatformVolume),
+        totalPaidToTeachers,
+        formattedPaidToTeachers: this.formatVND(totalPaidToTeachers),
+        totalPlatformFeesCollected,
+        formattedPlatformFees: this.formatVND(totalPlatformFeesCollected),
+        commissionConfig: wallet?.commissionConfig || null,
+      };
+    }
+
+    // 21. Ground Truth for 'monthlyexams'
+    if (collection === 'monthlyexams') {
+      const docs = await MODEL_MAP.monthlyexams.find({}).select('status field').lean();
+      const statusMap = new Map();
+      const fieldMap = new Map();
+      for (const d of docs) {
+        const st = d.status || 'unknown';
+        statusMap.set(st, (statusMap.get(st) || 0) + 1);
+        const f = d.field || 'Chưa phân loại';
+        fieldMap.set(f, (fieldMap.get(f) || 0) + 1);
+      }
+      return {
+        collection: 'monthlyexams',
+        isGroundTruth: true,
+        totalMonthlyExams: docs.length,
+        totalCount: docs.length,
+        byStatus: Array.from(statusMap.entries()).map(([status, count]) => ({ status, count })),
+        byField: Array.from(fieldMap.entries()).map(([field, count]) => ({ field, count })).sort((a, b) => b.count - a.count),
+      };
+    }
+
+    // 22. Ground Truth for 'questionbanks'
+    if (collection === 'questionbanks') {
+      const docs = await MODEL_MAP.questionbanks.find({}).select('bank_type status').lean();
+      const typeMap = new Map();
+      const statusMap = new Map();
+      for (const d of docs) {
+        const t = d.bank_type || 'unknown';
+        typeMap.set(t, (typeMap.get(t) || 0) + 1);
+        const st = d.status || 'unknown';
+        statusMap.set(st, (statusMap.get(st) || 0) + 1);
+      }
+      return {
+        collection: 'questionbanks',
+        isGroundTruth: true,
+        totalBanks: docs.length,
+        totalCount: docs.length,
+        byType: Array.from(typeMap.entries()).map(([type, count]) => ({ type, count })),
+        byStatus: Array.from(statusMap.entries()).map(([status, count]) => ({ status, count })),
+      };
+    }
+
+    // 23. Ground Truth for 'questions'
+    if (collection === 'questions') {
+      const docs = await MODEL_MAP.questions.find({}).select('difficulty question_type status').lean();
+      const diffMap = new Map();
+      const typeMap = new Map();
+      const statusMap = new Map();
+      for (const d of docs) {
+        const df = d.difficulty || 'unknown';
+        diffMap.set(df, (diffMap.get(df) || 0) + 1);
+        const qt = d.question_type || 'unknown';
+        typeMap.set(qt, (typeMap.get(qt) || 0) + 1);
+        const st = d.status || 'unknown';
+        statusMap.set(st, (statusMap.get(st) || 0) + 1);
+      }
+      return {
+        collection: 'questions',
+        isGroundTruth: true,
+        totalQuestions: docs.length,
+        totalCount: docs.length,
+        byDifficulty: Array.from(diffMap.entries()).map(([difficulty, count]) => ({ difficulty, count })),
+        byType: Array.from(typeMap.entries()).map(([type, count]) => ({ type, count })),
+        byStatus: Array.from(statusMap.entries()).map(([status, count]) => ({ status, count })),
+      };
+    }
+
+    // 24. Ground Truth for 'instructorreviews'
+    if (collection === 'instructorreviews') {
+      const docs = await MODEL_MAP.instructorreviews.find({}).select('courseTitle rating').lean();
+      const ratingSum = docs.reduce((s, d) => s + (Number(d.rating) || 0), 0);
+      const averageRating = docs.length > 0 ? +(ratingSum / docs.length).toFixed(2) : 0;
+      const courseMap = new Map();
+      for (const d of docs) {
+        const ct = d.courseTitle || 'Khác';
+        const cur = courseMap.get(ct) || { courseTitle: ct, count: 0, sum: 0 };
+        cur.count += 1;
+        cur.sum += Number(d.rating) || 0;
+        courseMap.set(ct, cur);
+      }
+      const byCourse = Array.from(courseMap.values())
+        .map((c) => ({ courseTitle: c.courseTitle, count: c.count, avgRating: c.count > 0 ? +(c.sum / c.count).toFixed(2) : 0 }))
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 10);
+
+      return {
+        collection: 'instructorreviews',
+        isGroundTruth: true,
+        totalReviews: docs.length,
+        totalCount: docs.length,
+        averageRating,
+        byCourse,
+      };
+    }
+
+    // 25. Ground Truth for 'flashcardsets'
+    if (collection === 'flashcardsets') {
+      const docs = await MODEL_MAP.flashcardsets.find({}).select('title total_cards total_views total_learns').lean();
+      const totalCards = docs.reduce((s, d) => s + (Number(d.total_cards) || 0), 0);
+      const totalViews = docs.reduce((s, d) => s + (Number(d.total_views) || 0), 0);
+      const totalLearns = docs.reduce((s, d) => s + (Number(d.total_learns) || 0), 0);
+      const topSets = docs
+        .map((d) => ({
+          title: d.title || 'Bộ thẻ chưa đặt tên',
+          totalCards: Number(d.total_cards) || 0,
+          totalViews: Number(d.total_views) || 0,
+          totalLearns: Number(d.total_learns) || 0,
+        }))
+        .sort((a, b) => (b.totalLearns - a.totalLearns) || (b.totalViews - a.totalViews))
+        .slice(0, 10);
+
+      return {
+        collection: 'flashcardsets',
+        isGroundTruth: true,
+        totalSets: docs.length,
+        totalCount: docs.length,
+        totalCards,
+        totalViews,
+        totalLearns,
+        topSets,
+      };
+    }
+
+    // 26. Ground Truth for 'drivefiles'
+    if (collection === 'drivefiles') {
+      const docs = await MODEL_MAP.drivefiles.find({}).select('fileSize module mimeType').lean();
+      const totalBytes = docs.reduce((s, d) => s + (Number(d.fileSize) || 0), 0);
+      const modMap = new Map();
+      const mimeMap = new Map();
+      for (const d of docs) {
+        const m = d.module || 'general';
+        modMap.set(m, (modMap.get(m) || 0) + 1);
+        const mt = d.mimeType || 'unknown';
+        mimeMap.set(mt, (mimeMap.get(mt) || 0) + 1);
+      }
+      return {
+        collection: 'drivefiles',
+        isGroundTruth: true,
+        totalFiles: docs.length,
+        totalCount: docs.length,
+        totalSizeMB: +(totalBytes / (1024 * 1024)).toFixed(2),
+        byModule: Array.from(modMap.entries()).map(([module, count]) => ({ module, count })).sort((a, b) => b.count - a.count),
+        byMimeType: Array.from(mimeMap.entries()).map(([mimeType, count]) => ({ mimeType, count })).sort((a, b) => b.count - a.count).slice(0, 10),
+      };
+    }
+
+    // 27. Ground Truth for 'conversations'
+    if (collection === 'conversations') {
+      const totalConversations = await MODEL_MAP.conversations.countDocuments({});
+      return {
+        collection: 'conversations',
+        isGroundTruth: true,
+        totalConversations,
+        totalCount: totalConversations,
+      };
+    }
+
+    // 28. Ground Truth for 'messages'
+    if (collection === 'messages') {
+      const docs = await MODEL_MAP.messages.find({}).select('senderRole').lean();
+      const roleMap = new Map();
+      for (const d of docs) {
+        const r = d.senderRole || 'unknown';
+        roleMap.set(r, (roleMap.get(r) || 0) + 1);
+      }
+      return {
+        collection: 'messages',
+        isGroundTruth: true,
+        totalMessages: docs.length,
+        totalCount: docs.length,
+        bySenderRole: Array.from(roleMap.entries()).map(([senderRole, count]) => ({ senderRole, count })),
+      };
+    }
+
+    // 29. Ground Truth for 'notifications'
+    if (collection === 'notifications') {
+      const docs = await MODEL_MAP.notifications.find({}).select('isRead type targetRole').lean();
+      const unreadCount = docs.filter((d) => !d.isRead).length;
+      const typeMap = new Map();
+      const roleMap = new Map();
+      for (const d of docs) {
+        const t = d.type || 'GENERAL';
+        typeMap.set(t, (typeMap.get(t) || 0) + 1);
+        const r = d.targetRole || 'admin';
+        roleMap.set(r, (roleMap.get(r) || 0) + 1);
+      }
+      return {
+        collection: 'notifications',
+        isGroundTruth: true,
+        totalNotifications: docs.length,
+        totalCount: docs.length,
+        unreadCount,
+        byType: Array.from(typeMap.entries()).map(([type, count]) => ({ type, count })),
+        byTargetRole: Array.from(roleMap.entries()).map(([targetRole, count]) => ({ targetRole, count })),
+      };
+    }
+
+    // 30. Ground Truth for 'analyticsreports'
+    if (collection === 'analyticsreports') {
+      const docs = await MODEL_MAP.analyticsreports.find({}).select('status level executionTimeMs tokenUsage').lean();
+      const statusMap = new Map();
+      const levelMap = new Map();
+      let execSum = 0;
+      let execCnt = 0;
+      let totalTokens = 0;
+      for (const d of docs) {
+        const st = d.status || 'unknown';
+        statusMap.set(st, (statusMap.get(st) || 0) + 1);
+        const lv = d.level ?? -1;
+        levelMap.set(lv, (levelMap.get(lv) || 0) + 1);
+        const ms = Number(d.executionTimeMs);
+        if (!isNaN(ms) && ms > 0) {
+          execSum += ms;
+          execCnt++;
+        }
+        totalTokens += Number(d.tokenUsage?.totalTokens) || 0;
+      }
+      return {
+        collection: 'analyticsreports',
+        isGroundTruth: true,
+        totalReports: docs.length,
+        totalCount: docs.length,
+        avgExecutionTimeMs: execCnt > 0 ? Math.round(execSum / execCnt) : 0,
+        totalTokens,
+        byStatus: Array.from(statusMap.entries()).map(([status, count]) => ({ status, count })),
+        byLevel: Array.from(levelMap.entries()).map(([level, count]) => ({ level: `Level ${level}`, count })),
+      };
+    }
+
+    // 31. Ground Truth for 'permissionauditlogs'
+    if (collection === 'permissionauditlogs') {
+      const docs = await MODEL_MAP.permissionauditlogs.find({}).select('target_type').lean();
+      const typeMap = new Map();
+      for (const d of docs) {
+        const t = d.target_type || 'unknown';
+        typeMap.set(t, (typeMap.get(t) || 0) + 1);
+      }
+      return {
+        collection: 'permissionauditlogs',
+        isGroundTruth: true,
+        totalCount: docs.length,
+        byTargetType: Array.from(typeMap.entries()).map(([targetType, count]) => ({ targetType, count })),
+      };
+    }
+
+    // 32. Ground Truth for 'rolepermissions'
+    if (collection === 'rolepermissions') {
+      const docs = await MODEL_MAP.rolepermissions.find({}).select('role').lean();
+      const roleMap = new Map();
+      for (const d of docs) {
+        const r = d.role || 'unknown';
+        roleMap.set(r, (roleMap.get(r) || 0) + 1);
+      }
+      return {
+        collection: 'rolepermissions',
+        isGroundTruth: true,
+        totalCount: docs.length,
+        byRole: Array.from(roleMap.entries()).map(([role, count]) => ({ role, count })),
+      };
+    }
+
+    // 33. Ground Truth for 'resources'
+    if (collection === 'resources') {
+      const docs = await MODEL_MAP.resources.find({}).select('group').lean();
+      const groupMap = new Map();
+      for (const d of docs) {
+        const g = d.group || 'other';
+        groupMap.set(g, (groupMap.get(g) || 0) + 1);
+      }
+      return {
+        collection: 'resources',
+        isGroundTruth: true,
+        totalCount: docs.length,
+        byGroup: Array.from(groupMap.entries()).map(([group, count]) => ({ group, count })).sort((a, b) => b.count - a.count),
+      };
+    }
+
+    // Default fallback for remaining allowed collections
     const TargetModel = MODEL_MAP[collection];
     if (TargetModel) {
-      const match = {};
-      if (fromDate || toDate) {
-        match.createdAt = {};
-        if (fromDate) match.createdAt.$gte = fromDate;
-        if (toDate) match.createdAt.$lte = toDate;
+      const match = this.buildDateMatch(collection, fromDate, toDate);
+      let count = await TargetModel.countDocuments(match);
+      if (count === 0 && Object.keys(match).length > 0) {
+        count = await TargetModel.countDocuments({});
       }
-      const count = await TargetModel.countDocuments(match);
       return {
         collection,
         isGroundTruth: true,
@@ -849,13 +1371,13 @@ export class MathCrossChecker {
       }
     }
 
-    // Cross check for non-transaction collections (users, courses, roadmaps, fields, etc.)
-    const nonRevenueCollections = new Set([
-      'roadmaps', 'fields', 'quiz_attempts', 'issued_certificates',
-      'coupons', 'vouchers', 'teacher_withdrawals', 'exam_events',
-      'quizzes', 'subjects',
-    ]);
-    if (nonRevenueCollections.has(groundTruth.collection)) {
+    // Cross check for all non-revenue collections (anything except student_transactions, users, courses)
+    if (
+      groundTruth.collection &&
+      groundTruth.collection !== 'student_transactions' &&
+      groundTruth.collection !== 'users' &&
+      groundTruth.collection !== 'courses'
+    ) {
       return {
         isValid: true,
         discrepancy: null,

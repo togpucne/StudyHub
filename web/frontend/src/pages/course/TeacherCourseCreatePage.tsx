@@ -255,6 +255,7 @@ export default function TeacherCourseCreatePage() {
   const [expandedLectures, setExpandedLectures] = useState<Record<string, boolean>>({});
   const hasAutoSelectedCertRef = useRef(false);
   const hasAutoAssignedAiQuizzesRef = useRef(false);
+  const finalQuizSectionRef = useRef<HTMLDivElement | null>(null);
 
   const toggleLectureExpand = (lectureId: string, currentIsExpanded?: boolean) => {
     setExpandedLectures((prev) => {
@@ -854,9 +855,12 @@ export default function TeacherCourseCreatePage() {
 
     if (!finalQuizId?.trim()) {
       toast.error(
-        "Khóa học phải có ít nhất 1 bài thi cuối khóa (Quiz) mới được tạo hoặc cập nhật."
+        "Khóa học phải có ít nhất 1 bài tập / bài thi cuối kỳ mới được tạo hoặc cập nhật."
       );
       setActiveTab("curriculum");
+      setTimeout(() => {
+        finalQuizSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+      }, 100);
       return;
     }
 
@@ -1048,13 +1052,24 @@ export default function TeacherCourseCreatePage() {
               <li>
                 <button
                   onClick={() => setActiveTab("curriculum")}
-                  className={`w-full text-left px-3 py-2 rounded-[7px] font-medium transition-all flex items-center gap-2.5 cursor-pointer ${activeTab === "curriculum"
+                  className={`w-full text-left px-3 py-2 rounded-[7px] font-medium transition-all flex items-center justify-between gap-2 cursor-pointer ${activeTab === "curriculum"
                     ? "bg-[#0056D2]/10 text-[#0056D2] font-bold shadow-2xs"
                     : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                     }`}
                 >
-                  <span className={`h-2 w-2 rounded-full ${activeTab === "curriculum" ? "bg-[#0056D2]" : "bg-slate-300"}`} />
-                  Khung chương trình
+                  <span className="flex items-center gap-2.5 min-w-0">
+                    <span className={`h-2 w-2 rounded-full shrink-0 ${activeTab === "curriculum" ? "bg-[#0056D2]" : "bg-slate-300"}`} />
+                    <span className="truncate">Khung chương trình</span>
+                  </span>
+                  <span
+                    className={`shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded border ${
+                      finalQuizId
+                        ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                        : "bg-amber-50 text-amber-700 border-amber-200"
+                    }`}
+                  >
+                    {finalQuizId ? "Đã có cuối kỳ" : "Thiếu cuối kỳ"}
+                  </span>
                 </button>
               </li>
             </ul>
@@ -1118,7 +1133,25 @@ export default function TeacherCourseCreatePage() {
           </div>
 
           {/* Action Button at bottom */}
-          <div className="pt-4 border-t border-slate-100">
+          <div className="pt-4 border-t border-slate-100 space-y-2.5">
+            {!hasEnrolledStudents && !finalQuizId && (
+              <div className="rounded-[7px] border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800 leading-relaxed">
+                <span>Cần chọn </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab("curriculum");
+                    setTimeout(() => {
+                      finalQuizSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+                    }, 100);
+                  }}
+                  className="font-bold underline hover:text-amber-950 cursor-pointer"
+                >
+                  Bài tập cuối kỳ ở Bước 2
+                </button>
+                <span> để xuất bản.</span>
+              </div>
+            )}
             <button
               onClick={handlePublishCourse}
               disabled={isSubmitting || hasEnrolledStudents}
@@ -1348,65 +1381,100 @@ export default function TeacherCourseCreatePage() {
               </div>
 
               {/* Course-level Final Quiz Setting */}
-              <div className="bg-slate-50/80 border border-slate-300 rounded-[7px] p-5 space-y-4 shadow-2xs">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider">Bài thi cuối khóa</h3>
-                </div>
-                <p className="text-[11px] text-slate-500 leading-relaxed font-medium">
-                  Điểm số từ bài thi này sẽ quyết định phần lớn tiến trình hoàn thành và kết quả xếp hạng học tập (GPA) của học sinh.
-                </p>
+              {(() => {
+                const availableFinalQuizzes = quizzes.filter((q) => {
+                  if (q._id === finalQuizId) return true;
+                  const isUsedInLecture = sections.some((sec) =>
+                    sec.lectures.some((lec) => lec.quizId === q._id)
+                  );
+                  return !isUsedInLecture;
+                });
+                return (
+                  <div
+                    ref={finalQuizSectionRef}
+                    className={`border rounded-[7px] p-5 space-y-4 shadow-2xs transition-colors ${
+                      finalQuizId
+                        ? "bg-slate-50/80 border-slate-300"
+                        : "bg-amber-50/40 border-amber-300"
+                    }`}
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h3 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider">
+                        Bài tập / Bài thi cuối kỳ <span className="text-rose-600">*</span>
+                      </h3>
+                      <span
+                        className={`text-[11px] font-semibold px-2 py-0.5 rounded border ${
+                          finalQuizId
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                            : "bg-amber-50 text-amber-700 border-amber-200"
+                        }`}
+                      >
+                        {finalQuizId ? "Đã chọn" : "Bắt buộc"}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-relaxed font-medium">
+                      Mỗi khóa học bắt buộc phải có ít nhất 1 bài tập / bài thi cuối kỳ. Điểm số từ bài này quyết định phần lớn tiến trình hoàn thành và kết quả xếp hạng học tập (GPA) của học viên.
+                    </p>
 
-                <div className="max-w-md">
-                  {/* Final Quiz Selection */}
-                  <div className="space-y-1.5">
-                    <select
-                      value={finalQuizId}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        if (val) {
-                          // Prevent duplicate: quiz already used in a lecture
-                          let quizAlreadyUsed = false;
-                          sections.forEach((sec) => {
-                            sec.lectures.forEach((lec) => {
-                              if (lec.quizId === val) {
-                                quizAlreadyUsed = true;
+                    <div className="max-w-md">
+                      {/* Final Quiz Selection */}
+                      <div className="space-y-1.5">
+                        <select
+                          value={finalQuizId}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            if (val) {
+                              // Prevent duplicate: quiz already used in a lecture
+                              let quizAlreadyUsed = false;
+                              sections.forEach((sec) => {
+                                sec.lectures.forEach((lec) => {
+                                  if (lec.quizId === val) {
+                                    quizAlreadyUsed = true;
+                                  }
+                                });
+                              });
+                              if (quizAlreadyUsed) {
+                                toast.error("Bài kiểm tra này đã được sử dụng trong bài học của chương trình học! Vui lòng chọn bài khác.");
+                                return;
                               }
-                            });
-                          });
-                          if (quizAlreadyUsed) {
-                            toast.error("Quiz này đã được sử dụng trong bài học của chương trình học! Vui lòng chọn Quiz khác.");
-                            return;
-                          }
-                        }
-                        setFinalQuizId(val);
-                        const found = quizzes.find((q) => q._id === val);
-                        setFinalQuizTitle(found ? found.title : "");
-                      }}
-                      className="w-full bg-white border border-slate-300 rounded-[7px] px-3 py-2.5 text-xs text-slate-900 focus:ring-2 focus:ring-[#0056D2] outline-none font-semibold cursor-pointer"
-                    >
-                      <option value="">-- Chọn bài thi Cuối kỳ --</option>
-                      {quizzes
-                        .filter((q) => {
-                          if (q._id === finalQuizId) return true;
-                          const isUsedInLecture = sections.some((sec) =>
-                            sec.lectures.some((lec) => lec.quizId === q._id)
-                          );
-                          return !isUsedInLecture;
-                        })
-                        .map((q) => (
-                          <option key={q._id} value={q._id}>
-                            {q.title} ({getQuizTypeName(q)})
-                          </option>
-                        ))}
-                    </select>
-                    {finalQuizId && (
-                      <p className="text-[11px] text-[#0056D2] font-semibold flex items-center gap-1 pt-0.5">
-                        Đã chọn "{finalQuizTitle || quizzes.find((q) => q._id === finalQuizId)?.title || "Bài thi cuối khóa"}" cho bài cuối kì!
-                      </p>
-                    )}
+                            }
+                            setFinalQuizId(val);
+                            const found = quizzes.find((q) => q._id === val);
+                            setFinalQuizTitle(found ? found.title : "");
+                          }}
+                          className="w-full bg-white border border-slate-300 rounded-[7px] px-3 py-2.5 text-xs text-slate-900 focus:ring-2 focus:ring-[#0056D2] outline-none font-semibold cursor-pointer"
+                        >
+                          <option value="">-- Chọn bài tập / bài thi cuối kỳ --</option>
+                          {availableFinalQuizzes.map((q) => (
+                            <option key={q._id} value={q._id}>
+                              {q.title} ({getQuizTypeName(q)})
+                            </option>
+                          ))}
+                        </select>
+                        {finalQuizId && (
+                          <p className="text-[11px] text-[#0056D2] font-semibold flex items-center gap-1 pt-0.5">
+                            Đã chọn "{finalQuizTitle || quizzes.find((q) => q._id === finalQuizId)?.title || "Bài tập cuối kỳ"}" cho bài cuối kỳ!
+                          </p>
+                        )}
+                        {availableFinalQuizzes.length === 0 && (
+                          <div className="rounded-[7px] border border-amber-200 bg-amber-50 p-3 text-[11px] text-amber-800 space-y-2 mt-2">
+                            <p className="font-medium">
+                              Hiện chưa có bài tập / bài thi khả dụng để chọn làm bài cuối kỳ (các bài hiện có có thể chưa được tạo hoặc đã gắn vào bài giảng).
+                            </p>
+                            <button
+                              type="button"
+                              onClick={() => navigate("/teacher/quizzes")}
+                              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-[6px] bg-white border border-amber-300 text-amber-900 font-bold hover:bg-amber-100 transition-colors cursor-pointer"
+                            >
+                              Tạo bài tập cuối kỳ mới
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
-                </div>
-              </div>
+                );
+              })()}
 
               {/* Sections List */}
               <div className="space-y-6">
