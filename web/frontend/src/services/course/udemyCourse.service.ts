@@ -1089,24 +1089,25 @@ export const udemyCourseService = {
 
   // 11. Teacher Delete Course
   async deleteCourse(courseId: string): Promise<{ success: boolean; message: string }> {
+    let res: Response;
     try {
-      const res = await fetch(`${API_URL}/teacher/courses/${courseId}`, {
+      res = await fetch(`${API_URL}/teacher/courses/${courseId}`, {
         method: "DELETE",
         headers: getHeaders()
       });
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success) {
-          this.deleteLocalCourse(courseId);
-          return json;
-        }
-      }
     } catch (err) {
       console.warn("Backend deleteCourse fallback:", err);
+      this.deleteLocalCourse(courseId);
+      return { success: true, message: "Đã xóa khóa học thành công" };
     }
 
-    this.deleteLocalCourse(courseId);
-    return { success: true, message: "Đã xóa khóa học thành công" };
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && json.success) {
+      this.deleteLocalCourse(courseId);
+      return json;
+    }
+
+    throw new Error(json?.message || "Không thể xóa khóa học!");
   },
 
   deleteLocalCourse(courseId: string) {

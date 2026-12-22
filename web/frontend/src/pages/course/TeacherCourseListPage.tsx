@@ -92,16 +92,16 @@ export default function TeacherCourseListPage() {
     if (!courseId) return;
     try {
       setIsDeleting(true);
+      const res = await udemyCourseService.deleteCourse(courseId);
       const updatedList = courses.filter((c) => c.id !== courseId && (c as any)._id !== courseId);
       setTeacherCoursesMemoryCache(updatedList);
       setCourses(updatedList);
       setDeletingCourse(null);
-      const res = await udemyCourseService.deleteCourse(courseId);
       toast.success(res.message || `Đã xóa khóa học "${targetCourse.title}" thành công!`);
       await loadCourses(true);
     } catch (err: any) {
-      toast.error(err.message || "Lỗi khi xóa khóa học!");
-      await loadCourses(true);
+      setDeletingCourse(null);
+      toast.error(err.message || "Lỗi khi xóa khóa học!", { duration: 6000 });
     } finally {
       setIsDeleting(false);
     }

@@ -169,17 +169,24 @@ export const courseService = {
   },
 
   async deleteCourse(id: string): Promise<{ success: boolean; message: string }> {
+    let res: Response;
     try {
-      const res = await fetch(`${API_URL}/teacher/courses/${id}`, {
+      res = await fetch(`${API_URL}/teacher/courses/${id}`, {
         method: "DELETE",
         headers: getHeaders()
       });
-      const data = await res.json();
-      if (res.ok) return data;
     } catch (err) {
       console.warn("deleteCourse fallback:", err);
+      delete courseDetailsMap[id];
+      return { success: true, message: "Đã xóa khóa học" };
     }
-    delete courseDetailsMap[id];
-    return { success: true, message: "Đã xóa khóa học" };
+
+    const data = await res.json().catch(() => ({}));
+    if (res.ok && data?.success !== false) {
+      delete courseDetailsMap[id];
+      return data;
+    }
+
+    throw new Error(data?.message || "Không thể xóa khóa học!");
   }
 };

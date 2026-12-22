@@ -4,8 +4,13 @@ import AICourseProposal from '../../models/aiAdvisor/aiCourseProposal.model.js';
 import AIRoadmapProposal from '../../models/aiAdvisor/aiRoadmapProposal.model.js';
 import { normalizeIntent } from '../../services/aiAdvisor/demandService.js';
 import Certificate from '../../models/certificate/certificate.model.js';
+import Roadmap from '../../models/roadmap/roadmap.model.js';
 import { Quiz } from '../../models/quiz/index.model.js';
 import { deleteCourseFolderFromDrive } from '../../services/googleDrive/googleDrive.service.js';
+
+function escapeRegex(str) {
+  return String(str).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 /**
  * Validate that a course always has a valid, non-duplicated final quiz/assignment.
@@ -545,6 +550,28 @@ export const deleteCourse = async (req, res) => {
 
     if (req.user.role !== 'admin' && course.created_by?.toString() !== req.user._id?.toString()) {
       return res.status(403).json({ success: false, message: 'Bạn không có quyền xóa khóa học này' });
+    }
+
+    // Prevent deleting a course that belongs to any roadmap
+    const roadmapConditions = [{ 'steps.courseId': course._id.toString() }];
+    if (course.slug) {
+      roadmapConditions.push({ 'steps.courseId': course.slug });
+    }
+    if (course.title && course.title.trim()) {
+      roadmapConditions.push({
+        'steps.courseTitle': new RegExp(`^\\s*${escapeRegex(course.title.trim())}\\s*$`, 'i'),
+      });
+    }
+
+    const linkedRoadmaps = await Roadmap.find({ $or: roadmapConditions }).select('_id title').lean();
+    if (linkedRoadmaps.length > 0) {
+      const roadmapNames = linkedRoadmaps.map((r) => `"${r.title}"`).join(', ');
+      return res.status(409).json({
+        success: false,
+        code: 'COURSE_IN_ROADMAP',
+        roadmaps: linkedRoadmaps.map((r) => ({ id: r._id, title: r.title })),
+        message: `Không thể xóa khóa học "${course.title}" vì khóa học đang thuộc lộ trình: ${roadmapNames}. Vui lòng gỡ khóa học khỏi lộ trình trước khi xóa.`,
+      });
     }
 
     // Trigger asynchronous deletion of course files & course folder on Google Drive
